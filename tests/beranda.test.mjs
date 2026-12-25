@@ -194,7 +194,11 @@ for (const slug of B.SLUGS) {
     const plan = freeze(structuredClone(original));
     const files = Model.bundleFiles(plan);
     assert.deepEqual(plan, original);
-    assert.deepEqual(Object.keys(files).sort(), ['DESIGN.md', 'PRD.md', 'fitur.md', 'roadmap.md', 'task.md', 'tasks.json']);
+    const perFeature = Object.keys(files).filter(name => name.startsWith('fitur/'));
+    assert.deepEqual(Object.keys(files).filter(name => !name.startsWith('fitur/')).sort(),
+      ['DESIGN.md', 'PRD.md', 'fitur.md', 'roadmap.md', 'task.md', 'tasks.json']);
+    assert.equal(perFeature.length, plan.features.length);
+    for (const name of perFeature) assert.match(name, /^fitur\/\d\d-[a-z0-9-]+\.md$/);
     for (const [name, text] of Object.entries(files)) {
       assert.ok(typeof text === 'string' && text.trim(), name);
       assert.doesNotMatch(text, /\bundefined\b|\[object Object\]/, name);
@@ -217,6 +221,15 @@ for (const slug of B.SLUGS) {
           assert.ok(plain(name).includes(label), name + ': ' + label);
         }
       }
+    }
+    // Tiap berkas fitur memuat task fiturnya sendiri saja.
+    for (const [index, feature] of plan.features.entries()) {
+      const text = plain(perFeature[index]);
+      assert.ok(text.startsWith('# ' + feature.name + '\n'), perFeature[index]);
+      const own = plan.tasks.filter(t => t.feature === feature.id);
+      assert.equal(text.match(/^- \[[ x]\] /gm)?.length ?? 0, own.length, perFeature[index]);
+      for (const task of own) assert.ok(text.includes('- [ ] ' + task.title + ' ('), task.title);
+      assert.equal(text.includes('## Kriteria selesai'), own.length > 0);
     }
     const names = new Map(plan.features.map(f => [f.id, f.name]));
     for (const task of plan.tasks) {

@@ -4,6 +4,8 @@
   "name": "rancang-openbot",
   "main": "src/server/index.ts",
   "compatibility_date": "2026-06-01",
+  // Meneruskan pembatalan dari browser ke panggilan Cloudflare AI. Bawaan sejak compatibility_date 2026-11-17.
+  "compatibility_flags": ["enable_request_signal"],
   "workers_dev": false,
   "preview_urls": false,
   // Variabel yang diatur di dashboard (SANDBASE_ENABLED, ASTRA_DISABLED) tidak dihapus saat deploy.

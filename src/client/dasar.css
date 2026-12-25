@@ -1,0 +1,88 @@
+/* Dasar bersama untuk beranda dan ruang kerja: huruf, warna, dan ukuran. */
+@font-face {
+  font-family: "Jakarta";
+  src: url("@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Navy: 0 meja, 1 isi map, 2 benda di dalam map, 3 yang sedang disentuh. */
+  --tinta-0: #0d1536;
+  --tinta-1: #17214a;
+  --tinta-2: #212d5e;
+  --tinta-3: #2d3b74;
+  --garis: rgb(160 182 255 / .14);
+  --garis-kuat: rgb(160 182 255 / .28);
+
+  --teks: #eef2ff;
+  --redup: #b4c0e6;
+  --samar: #97a4d2;
+
+  /* Oranye hanya untuk aksi utama, fokus, dan penanda posisi. */
+  --oranye: #ff7a45;
+  --oranye-terang: #ff9a6e;
+  --di-oranye: #210e05;
+  --oranye-tipis: rgb(255 122 69 / .13);
+
+  /* Status task. Selalu ditemani tulisan, tidak pernah berdiri sendiri. */
+  --belum: #97a4d2;
+  --jalan: #74b8ff;
+  --selesai: #5bd8a6;
+  --gagal: #ff8f98;
+
+  --sudut-s: 6px;
+  --sudut-m: 9px;
+  --sudut-l: 14px;
+  /* Map: isian bersudut 9px di dalam bantalan 10px dan garis 1px, jadi sudut luarnya 20px. */
+  --sudut-map: 20px;
+
+  --cepat: 140ms cubic-bezier(.2, 0, 0, 1);
+  --huruf: "Jakarta", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --huruf-mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+
+  /* Alur meteran, garis penghubung, dan kisi kanvas. Kisi hanya di kanvas yang bisa digeser, supaya gerakannya terbaca. */
+  --alur: rgb(160 182 255 / .18);
+  --garis-peta: rgb(160 182 255 / .45);
+  --kisi:
+    linear-gradient(rgb(160 182 255 / .06) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, rgb(160 182 255 / .06) 1px, transparent 1px) 0 0 / 24px 24px;
+}
+
+/* Kertas: hasil yang diserahkan ke orang lain (PRD, mockup). Token yang sama, nilainya untuk latar terang. */
+.kertas {
+  color-scheme: light;
+  --tinta-0: #e6ebf8;
+  --tinta-1: #f4f6fc;
+  --tinta-2: #ffffff;
+  --tinta-3: #dbe2f4;
+  --garis: rgb(27 37 71 / .14);
+  --garis-kuat: rgb(27 37 71 / .3);
+  --batas-isian: rgb(27 37 71 / .55);
+  --teks: #1b2547;
+  --redup: #4f5b85;
+  --samar: #5d6994;
+  --oranye-terang: #ae3d0c;
+  --oranye-tipis: rgb(255 122 69 / .16);
+  --alur: rgb(27 37 71 / .14);
+  --garis-peta: rgb(27 37 71 / .42);
+  --kisi:
+    linear-gradient(rgb(27 37 71 / .05) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, rgb(27 37 71 / .05) 1px, transparent 1px) 0 0 / 24px 24px;
+  background: var(--tinta-1);
+  color: var(--teks);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; font-family: var(--huruf); color: var(--teks); background: var(--tinta-0); word-spacing: .08em; -webkit-font-smoothing: antialiased; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--oranye-terang); outline-offset: 2px; }
+::selection { background: rgb(255 122 69 / .38); }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}

@@ -29,8 +29,8 @@ import {MAX, WORKSPACE, manifestKind, detectStack, contextLine, appendText, appe
 
   var COPY = {
     chat: {
-      placeholder: "Ceritakan ide aplikasimu, atau tanya apa saja…",
-      note: "Mode Chat: ngobrol untuk menyusun rencana proyek dari idemu."
+      placeholder: "Ceritakan ide aplikasimu dan siapa penggunanya…",
+      note: "Plan baru disusun setelah kamu menyetujui ruang lingkupnya."
     },
     design: {
       placeholder: "Gambarkan tampilan yang kamu mau: gaya, warna, halaman…",
@@ -494,7 +494,6 @@ import {MAX, WORKSPACE, manifestKind, detectStack, contextLine, appendText, appe
     currentCard = card;
     var slug = card.getAttribute("data-slug");
     $("preview-title").textContent = card.getAttribute("data-title");
-    $("preview-tag").textContent = card.querySelector(".tag").textContent;
     $("preview-plan").href = WORKSPACE + "#template=" + slug;
     $("preview-status").textContent = "";
     setConfirm(false);

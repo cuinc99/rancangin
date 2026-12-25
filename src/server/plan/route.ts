@@ -24,7 +24,9 @@ const encoder = new TextEncoder();
 
 // Browser umumnya memutus permintaan yang sekitar 300 detik tidak menerima byte. Baris baru berkala menjaga sambungan
 // dan diabaikan pembaca JSON. Status 200 sudah terkirim, jadi work harus mengembalikan plan atau {error}, tidak pernah melempar.
-function streamReply(work: () => Promise<unknown>): Response {
+// Bila pembaca pergi, sinyal gone menghentikan panggilan yang berjalan dan mencegah panggilan berikutnya ditagih.
+function streamReply(work: (gone: AbortSignal) => Promise<unknown>): Response {
+  const reader = new AbortController();
   let timer: number | null = null;
   let open = true;
   return new Response(new ReadableStream<Uint8Array>({
@@ -32,7 +34,7 @@ function streamReply(work: () => Promise<unknown>): Response {
       const send = (value: string) => controller.enqueue(encoder.encode(value));
       send('\n');
       timer = setInterval(() => send('\n'), 10_000);
-      void work().then(payload => {
+      void work(reader.signal).then(payload => {
         clearInterval(timer);
         if (!open) return;
         send(JSON.stringify(payload));
@@ -42,6 +44,7 @@ function streamReply(work: () => Promise<unknown>): Response {
     cancel() {
       open = false;
       clearInterval(timer);
+      reader.abort();
     }
     // no-transform mencegah kompresi di perantara menahan baris baru itu.
   }), {headers: {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store, no-transform'}});
@@ -85,9 +88,9 @@ export const planRoute = new Hono<App>().post('/', async c => {
     }
     if (!await claimSlot(env, astra)) return c.json({error: 'Tunggu 8 detik lalu coba lagi.'}, 429);
     if (detailed) {
-      return streamReply(async () => {
+      return streamReply(async gone => {
         try {
-          const plan = {...await detailedPlan(input, messages, env.SANDBASE_API_KEY!, astra, containsSecret), provider};
+          const plan = {...await detailedPlan(input, messages, env.SANDBASE_API_KEY!, astra, containsSecret, gone), provider};
           if (containsText(plan, containsSecret)) throw new Error();
           return plan;
         } catch (error) {
@@ -96,8 +99,9 @@ export const planRoute = new Hono<App>().post('/', async c => {
       });
     }
     failure = failures.unreachable;
+    // Sinyal ini berbunyi saat pengguna membatalkan atau menutup tab, lewat enable_request_signal di wrangler.jsonc.
     const result = await env.AI.run(model, {messages, temperature: 0.15, max_tokens: 1300,
-      response_format: {type: 'json_schema', json_schema: answerSchema}});
+      response_format: {type: 'json_schema', json_schema: answerSchema}}, {signal: c.req.raw.signal});
     failure = failures.format;
     const plan = toPlan(result, input.previous);
     if (containsText(plan, containsSecret)) throw new Error();

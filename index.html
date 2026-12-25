@@ -4,634 +4,111 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#0a1025">
-<title>Rancangin · Mau bikin apa hari ini?</title>
-<meta name="description" content="Rancangin membantu mengubah ide menjadi rencana proyek dan rancangan tampilan.">
+<meta name="theme-color" content="#0d1536">
+<title>Rancangin: urai idemu jadi rencana kerja</title>
+<meta name="description" content="Tulis ide aplikasimu, jawab tiga pertanyaan, lalu dapatkan PRD, roadmap, task, dan mockup dalam satu ruang kerja.">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
-<style>
-:root{
-  --bg:#0a1025;
-  --panel:#10172f;
-  --panel-2:#141c38;
-  --line:rgba(255,255,255,.09);
-  --line-2:rgba(255,255,255,.14);
-  --text:#eef1fa;
-  --muted:#9aa3bd;
-  --dim:#8790ad;
-  --orange:#ff6a1f;
-  --orange-2:#ff8a3d;
-  --orange-soft:rgba(255,106,31,.14);
-  --radius:18px;
-  --font:"Inter",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
-}
-*,*::before,*::after{box-sizing:border-box}
-html{-webkit-text-size-adjust:100%}
-body{
-  margin:0;min-height:100vh;min-height:100dvh;
-  font-family:var(--font);color:var(--text);
-  background:
-    radial-gradient(60rem 26rem at 50% 400px,rgba(255,106,31,.13),transparent 70%),
-    radial-gradient(40rem 20rem at 50% -40px,rgba(80,110,255,.10),transparent 70%),
-    var(--bg);
-  -webkit-font-smoothing:antialiased;
-  display:flex;flex-direction:column;
-}
-html:has(dialog[open]){overflow:hidden}
-[hidden]{display:none!important}
-a{color:inherit}
-button,textarea,input,select{font:inherit;color:inherit}
-:focus-visible{outline:2px solid var(--orange-2);outline-offset:3px;border-radius:10px}
-.sr-only{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
-
-/* Header */
-.top{
-  display:flex;align-items:center;justify-content:space-between;gap:16px;
-  padding:18px clamp(16px,3vw,32px);
-}
-.brand{display:flex;align-items:center;gap:12px;text-decoration:none}
-.brand-tile{
-  width:40px;height:40px;border-radius:12px;display:grid;place-items:center;
-  background:linear-gradient(160deg,rgba(255,138,61,.22),rgba(255,106,31,.08));
-  border:1px solid rgba(255,138,61,.35);
-  box-shadow:0 6px 24px -8px rgba(255,106,31,.55);
-}
-.brand-tile svg{width:24px;height:24px}
-.brand-name{display:flex;flex-direction:column;line-height:1.1}
-.brand-name strong{font-size:1.2rem;letter-spacing:-.01em}
-.brand-name span{font-size:.75rem;color:var(--muted)}
-.btn-ghost{
-  display:inline-flex;align-items:center;gap:8px;white-space:nowrap;
-  padding:10px 16px;border-radius:999px;text-decoration:none;font-weight:600;font-size:.92rem;
-  background:var(--panel);border:1px solid var(--line-2);
-  transition:border-color .2s,background .2s,transform .2s;
-}
-.btn-ghost:hover{border-color:rgba(255,138,61,.55);background:var(--panel-2)}
-.btn-ghost svg{width:16px;height:16px;color:var(--orange-2)}
-
-/* Hero */
-main{flex:1;display:flex;flex-direction:column;align-items:center;padding:clamp(24px,6vh,64px) 16px 40px}
-.hero-title{
-  display:flex;align-items:center;justify-content:center;gap:.45em;flex-wrap:wrap;text-align:center;
-  margin:0 0 clamp(22px,4vh,34px);
-  font-size:clamp(1.65rem,4.4vw,2.6rem);font-weight:700;letter-spacing:-.025em;line-height:1.15;
-}
-.hero-title svg{width:1.15em;height:1.15em;flex:none;filter:drop-shadow(0 4px 18px rgba(255,106,31,.45))}
-
-/* Composer */
-.composer{width:min(720px,100%);position:relative}
-.composer::before{
-  content:"";position:absolute;left:8%;right:8%;bottom:-36px;height:90px;z-index:-1;
-  background:radial-gradient(closest-side,rgba(255,96,24,.38),transparent);filter:blur(18px);
-}
-.composer-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
-.tabs{display:flex;gap:2px}
-.tab{
-  display:inline-flex;align-items:center;gap:8px;cursor:pointer;
-  padding:11px 16px 12px;margin-bottom:-1px;position:relative;z-index:1;
-  background:transparent;border:1px solid transparent;border-bottom:0;border-radius:14px 14px 0 0;
-  color:var(--muted);font-weight:600;font-size:.98rem;
-  transition:color .2s,background .2s;
-}
-.tab svg{width:17px;height:17px}
-.tab:hover{color:var(--text)}
-.tab[aria-selected="true"]{background:var(--panel);border-color:var(--line-2);color:var(--text)}
-.tab[aria-selected="true"] svg{color:var(--orange-2)}
-.tab:focus-visible{outline-offset:-3px;border-radius:14px 14px 0 0}
-.pill-link{
-  display:inline-flex;align-items:center;gap:7px;margin-bottom:8px;white-space:nowrap;
-  padding:7px 13px;border-radius:999px;text-decoration:none;font-size:.86rem;font-weight:600;
-  color:var(--orange-2);background:rgba(255,106,31,.10);border:1px solid rgba(255,138,61,.45);
-  transition:background .2s,border-color .2s;
-}
-.pill-link:hover{background:rgba(255,106,31,.18);border-color:var(--orange-2)}
-.pill-link svg{width:15px;height:15px}
-.box{
-  position:relative;background:var(--panel);border:1px solid var(--line-2);border-radius:var(--radius);
-  box-shadow:0 24px 60px -24px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.03);
-  transition:border-color .2s,box-shadow .3s;
-}
-.composer[data-mode="chat"] .box{border-top-left-radius:0}
-.box:focus-within{border-color:rgba(255,138,61,.45)}
-.box.flash{animation:flash .9s ease}
-@keyframes flash{
-  0%{box-shadow:0 0 0 0 rgba(255,138,61,.55),0 24px 60px -24px rgba(0,0,0,.7)}
-  100%{box-shadow:0 0 0 14px rgba(255,138,61,0),0 24px 60px -24px rgba(0,0,0,.7)}
-}
-.box textarea{
-  display:block;width:100%;min-height:96px;max-height:260px;resize:none;
-  padding:20px 22px 6px;border:0;background:transparent;outline:none;
-  font-size:1.06rem;line-height:1.55;
-}
-.box textarea::placeholder{color:var(--dim)}
-.box-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px 12px 22px}
-.hint{display:flex;align-items:center;gap:14px;font-size:.8rem;color:var(--dim);min-width:0}
-.hint kbd{
-  font-family:inherit;font-size:.72rem;padding:2px 6px;border-radius:6px;
-  border:1px solid var(--line-2);background:rgba(255,255,255,.03);color:var(--muted);
-}
-.count{font-variant-numeric:tabular-nums}
-.count.near{color:var(--orange-2)}
-.send{
-  display:inline-flex;align-items:center;gap:8px;cursor:pointer;flex:none;
-  padding:10px 16px 10px 18px;border-radius:999px;border:0;font-weight:700;font-size:.95rem;
-  color:#fff;background:linear-gradient(180deg,var(--orange-2),var(--orange));
-  box-shadow:0 8px 22px -8px rgba(255,106,31,.8);
-  transition:transform .15s,filter .2s,opacity .2s,box-shadow .2s;
-}
-.send svg{width:17px;height:17px}
-.send:hover:not(:disabled){filter:brightness(1.08);transform:translateY(-1px)}
-.send:active:not(:disabled){transform:translateY(0)}
-.send:disabled{cursor:not-allowed;color:var(--muted);background:var(--panel-2);box-shadow:none;border:1px solid var(--line-2)}
-.mode-note{margin:22px 0 0;text-align:center;font-size:.88rem;color:var(--muted);min-height:1.4em}
-.mode-note b{color:var(--text);font-weight:600}
-
-/* Gallery */
-.gallery-wrap{width:100%;max-width:1280px;margin-top:clamp(40px,8vh,72px)}
-.gallery-head{text-align:center;margin-bottom:18px;padding:0 8px}
-.gallery-head h2{margin:0;font-size:1.25rem;font-weight:650;letter-spacing:-.015em}
-.gallery-head p{margin:6px 0 0;font-size:.88rem;color:var(--muted)}
-.gallery{
-  list-style:none;margin:0;padding:6px 8px 14px;
-  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px;
-}
-.card{
-  position:relative;border-radius:16px;padding:8px;
-  background:linear-gradient(180deg,rgba(255,255,255,.045),rgba(255,255,255,.015));
-  border:1px solid var(--line);
-  transition:transform .25s ease,border-color .25s,box-shadow .25s;
-}
-.card:hover,.card.picked{
-  transform:translateY(-4px);border-color:rgba(255,138,61,.5);
-  box-shadow:0 18px 40px -18px rgba(255,106,31,.45);
-}
-.card.picked{border-color:var(--orange-2)}
-.cap{padding:10px 6px 4px}
-.cap h3{margin:0;font-size:.95rem;font-weight:650}
-.cap p{margin:4px 0 0;font-size:.8rem;color:var(--muted);line-height:1.4}
-.pick{all:unset;cursor:pointer}
-.pick::after{content:"";position:absolute;inset:0;border-radius:16px}
-.pick:focus-visible::after{outline:2px solid var(--orange-2);outline-offset:2px}
-.card-act{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto;padding-top:10px;font-size:.8rem;color:var(--muted)}
-.card,.cap{display:flex;flex-direction:column}
-.cap{flex:1}
-.pv{flex:none}
-.cap .tag{align-self:flex-start}
-.use{position:relative;z-index:1;cursor:pointer;min-height:36px;padding:6px 12px;border-radius:999px;background:var(--panel-2);border:1px solid var(--line-2);font-weight:600}
-.use:hover{border-color:var(--orange-2)}
-.tag{
-  display:inline-block;margin-bottom:6px;font-size:.68rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;
-  color:var(--orange-2);
-}
-
-/* Mini previews: every size inside is in em; 1em = 1/32 of the card width. */
-.pv{position:relative;aspect-ratio:16/10;border-radius:10px;overflow:hidden;container-type:inline-size;background:#fff}
-.pv-in{position:absolute;inset:0;font-size:7px;font-size:calc(100cqw / 32);line-height:1.25;font-family:var(--font)}
-.pv-in *{font-style:normal}
-.pv-in b{font-weight:700}
-
-/* Toko */
-.t{background:#fbf6ef;color:#2b1d14;display:flex;flex-direction:column;padding:1em 1.2em;gap:.8em}
-.t-nav{display:flex;align-items:center;justify-content:space-between;height:2em}
-.t-brand{display:flex;align-items:center;gap:.4em;font-weight:800;font-size:.95em;letter-spacing:-.02em}
-.t-dot{width:1.15em;height:1.15em;border-radius:50%;background:conic-gradient(#c8642a 0 50%,#2b1d14 0)}
-.t-links{display:flex;gap:.7em}
-.t-links i{width:2.4em;height:.45em;border-radius:1em;background:#e3d6c6}
-.t-links i:first-child{background:#2b1d14}
-.t-cart{position:relative;width:1.9em;height:1.9em;border-radius:.55em;background:#2b1d14;display:grid;place-items:center}
-.t-cart svg{width:1em;height:1em}
-.t-cart b{position:absolute;top:-.6em;right:-.6em;font-size:.55em;background:#c8642a;color:#fff;border-radius:1em;min-width:1.6em;height:1.6em;display:grid;place-items:center;border:.15em solid #fbf6ef}
-.t-hero{display:flex;align-items:center;gap:1em;background:linear-gradient(120deg,#f3e3cf,#ecc9a5);border-radius:.9em;padding:.8em 1.1em;height:7.2em;flex:none}
-.t-copy{flex:1;display:flex;flex-direction:column;gap:.5em;align-items:flex-start}
-.t-kick{font-size:.55em;text-transform:uppercase;letter-spacing:.1em;color:#a0522d;font-weight:800}
-.t-copy strong{font-size:1.15em;line-height:1.12;letter-spacing:-.02em}
-.t-btn{font-size:.6em;background:#2b1d14;color:#fff;padding:.55em 1.3em;border-radius:2em;font-weight:700}
-.t-art{width:5.6em;height:5.6em;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fffaf2,#f6e2c9);display:grid;place-items:center;box-shadow:0 .4em 1em rgba(160,82,45,.25)}
-.t-art svg{width:3.9em;height:3.9em}
-.t-grid{flex:1;display:grid;grid-template-columns:repeat(3,1fr);gap:.7em;min-height:0}
-.t-prod{background:#fff;border-radius:.7em;padding:.4em;display:flex;flex-direction:column;gap:.3em;box-shadow:0 .15em .4em rgba(43,29,20,.08);min-height:0}
-.t-img{flex:1;border-radius:.5em;display:grid;place-items:center;min-height:0}
-.t-img svg{height:78%;width:auto}
-.t-c1{background:#ead9c5}.t-c2{background:#dbe5d4}.t-c3{background:#f2d6cf}
-.t-row{display:flex;justify-content:space-between;align-items:center;font-size:.55em;padding:0 .2em .1em}
-.t-row b{font-weight:800}
-.t-row span{color:#c8642a;font-weight:700}
-
-/* Sekolah */
-.s{background:#f3f6fc;color:#0f1d3d;display:flex}
-.s-side{width:3em;flex:none;background:#1e3a8a;display:flex;flex-direction:column;align-items:center;gap:.85em;padding:1em 0}
-.s-logo{width:1.6em;height:1.6em;border-radius:.45em;background:linear-gradient(135deg,#fde047,#f59e0b);margin-bottom:.3em}
-.s-side i{width:1.1em;height:1.1em;border-radius:.3em;background:rgba(255,255,255,.22)}
-.s-side i.on{background:#fff;box-shadow:0 0 0 .3em rgba(255,255,255,.15)}
-.s-main{flex:1;padding:.9em 1em;display:flex;flex-direction:column;gap:.65em;min-width:0}
-.s-top{display:flex;justify-content:space-between;align-items:center}
-.s-hi{display:flex;flex-direction:column}
-.s-hi small{font-size:.5em;color:#6b7a99}
-.s-hi b{font-size:.85em;letter-spacing:-.01em}
-.s-ava{width:1.7em;height:1.7em;border-radius:50%;background:linear-gradient(135deg,#60a5fa,#a78bfa);border:.15em solid #fff;box-shadow:0 .1em .3em rgba(15,29,61,.2)}
-.s-grid{flex:1;display:grid;grid-template-columns:1fr 1.5fr;grid-template-rows:1fr auto;gap:.55em;min-height:0}
-.s-card{background:#fff;border-radius:.7em;padding:.55em .65em;box-shadow:0 .12em .35em rgba(15,29,61,.07);min-height:0;overflow:hidden}
-.s-h{display:block;font-size:.5em;color:#5b6b8c;font-weight:700;margin-bottom:.5em;text-transform:uppercase;letter-spacing:.06em}
-.s-donut{display:flex;flex-direction:column;align-items:center;gap:.35em}
-.s-donut svg{width:4.6em;height:4.6em}
-.s-leg{display:flex;gap:.6em;font-size:.45em;color:#5b6b8c}
-.s-leg i{display:inline-block;width:.7em;height:.7em;border-radius:50%;margin-right:.3em;vertical-align:middle}
-.s-row{display:flex;align-items:center;gap:.4em;padding:.22em 0;border-top:1px solid #eef2f8}
-.s-row:first-of-type{border-top:0}
-.s-bar{width:.28em;height:1.45em;border-radius:1em;flex:none}
-.s-row span{display:flex;flex-direction:column;font-size:.5em;min-width:0}
-.s-row span b{font-size:1.05em}
-.s-row span small{color:#6b7a99}
-.s-row em{margin-left:auto;font-size:.45em;font-weight:700;padding:.3em .7em;border-radius:1em}
-.s-tasks{grid-column:1/-1;display:grid;grid-template-columns:auto 1fr 1fr 1fr;gap:.8em;align-items:center}
-.s-tasks .s-h{margin:0}
-.s-prog{display:flex;flex-direction:column;gap:.25em}
-.s-prog small{font-size:.45em;color:#334366;display:flex;justify-content:space-between}
-.s-prog i{display:block;height:.38em;border-radius:1em;background:#e7ecf6;overflow:hidden}
-.s-prog i::before{content:"";display:block;height:100%;width:var(--w);border-radius:1em;background:var(--c)}
-
-/* Booking */
-.b{background:linear-gradient(160deg,#f7f5ff,#eef4ff);color:#1e1b4b;display:flex;gap:.75em;padding:1em}
-.b-cal{width:14.6em;flex:none;background:#fff;border-radius:.8em;padding:.7em .75em;box-shadow:0 .2em .6em rgba(30,27,75,.08);display:flex;flex-direction:column}
-.b-studio{display:flex;align-items:center;gap:.45em;margin-bottom:.55em}
-.b-studio i{width:1.5em;height:1.5em;border-radius:.45em;background:linear-gradient(135deg,#6d5dfc,#c084fc)}
-.b-studio b{font-size:.7em;display:block}
-.b-studio small{font-size:.45em;color:#7b78a8;display:block}
-.b-month{display:flex;justify-content:space-between;align-items:center;font-size:.55em;font-weight:700;margin-bottom:.4em}
-.b-month span{color:#a3a0c9;letter-spacing:.3em}
-.b-days{display:grid;grid-template-columns:repeat(7,1fr);gap:.12em;text-align:center}
-.b-days span{font-size:.42em;color:#8b87b5;font-weight:700;padding-bottom:.3em}
-.b-days i{font-size:.5em;line-height:2.4;border-radius:.6em;font-weight:600}
-.b-days i.o{color:#cdcae6}
-.b-days i.off{color:#c0bcd9;text-decoration:line-through}
-.b-days i.av{background:#efedff}
-.b-days i.sel{background:#6d5dfc;color:#fff;font-weight:800;box-shadow:0 .3em .7em rgba(109,93,252,.45)}
-.b-side{flex:1;display:flex;flex-direction:column;gap:.5em;min-width:0}
-.b-lbl{font-size:.5em;color:#6f6ba0;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
-.b-pk{display:flex;gap:.35em}
-.b-pk i{flex:1;font-size:.5em;text-align:center;padding:.6em .2em;border-radius:.7em;background:#fff;border:1px solid #e4e0fb;font-weight:700}
-.b-pk i.on{border-color:#6d5dfc;color:#6d5dfc;background:#f3f1ff}
-.b-slots{display:grid;grid-template-columns:repeat(3,1fr);gap:.3em}
-.b-slots i{font-size:.5em;text-align:center;padding:.6em 0;border-radius:.7em;background:#fff;border:1px solid #e4e0fb;font-weight:600}
-.b-slots i.on{background:#6d5dfc;color:#fff;border-color:#6d5dfc}
-.b-slots i.full{color:#b9b5d6;text-decoration:line-through;background:#f1effb;border-color:transparent}
-.b-sum{margin-top:auto;background:#1e1b4b;color:#fff;border-radius:.8em;padding:.6em .7em;display:flex;flex-direction:column;gap:.35em}
-.b-sum div{display:flex;justify-content:space-between;font-size:.5em;color:#c9c6ef}
-.b-sum div b{color:#fff}
-.b-sum em{display:block;text-align:center;font-size:.55em;font-weight:800;background:#a7f3d0;color:#064e3b;border-radius:.7em;padding:.55em 0}
-
-/* Keuangan */
-.k{background:radial-gradient(circle at 85% 0%,#1f2f5e,#0b1226 62%);color:#e6ecff;padding:.95em 1.1em;display:flex;flex-direction:column;gap:.5em}
-.k-top{display:flex;justify-content:space-between;align-items:flex-start}
-.k-bal small{display:block;font-size:.5em;color:#8f9bc2}
-.k-bal b{display:block;font-size:1.5em;letter-spacing:-.03em;line-height:1.1}
-.k-bal em{display:inline-block;margin-top:.3em;font-size:.45em;font-weight:700;color:#4ade80;background:rgba(74,222,128,.12);padding:.25em .7em;border-radius:1em}
-.k-seg{display:flex;background:rgba(255,255,255,.06);border-radius:1em;padding:.15em}
-.k-seg i{font-size:.45em;padding:.35em .9em;border-radius:1em;color:#8f9bc2;font-weight:700}
-.k-seg i.on{background:#fff;color:#0b1226}
-.k-chart{position:relative;height:5.4em;flex:none}
-.k-chart svg{position:absolute;inset:0;width:100%;height:100%}
-.k-dot{position:absolute;right:-.25em;top:.25em;width:.6em;height:.6em;border-radius:50%;background:#4ade80;box-shadow:0 0 0 .3em rgba(74,222,128,.25)}
-.k-bottom{flex:1;display:grid;grid-template-columns:1fr 1.3fr;gap:.55em;min-height:0}
-.k-card{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);border-radius:.7em;padding:.5em .6em;min-height:0;overflow:hidden}
-.k-h{display:block;font-size:.45em;color:#8f9bc2;font-weight:700;text-transform:uppercase;letter-spacing:.07em;margin-bottom:.5em}
-.k-cat{display:flex;flex-direction:column;gap:.2em;margin-bottom:.35em}
-.k-cat small{font-size:.45em;display:flex;justify-content:space-between;color:#c8d1f0}
-.k-cat i{display:block;height:.35em;border-radius:1em;background:rgba(255,255,255,.08);overflow:hidden}
-.k-cat i::before{content:"";display:block;height:100%;width:var(--w);background:var(--c);border-radius:1em}
-.k-tx{display:flex;align-items:center;gap:.4em;padding:.2em 0}
-.k-ic{width:1.4em;height:1.4em;border-radius:.45em;flex:none;display:grid;place-items:center}
-.k-ic svg{width:.8em;height:.8em}
-.k-tx span{display:flex;flex-direction:column;font-size:.45em;min-width:0}
-.k-tx span b{font-size:1.1em;color:#e6ecff}
-.k-tx span small{color:#8f9bc2}
-.k-tx strong{margin-left:auto;font-size:.5em}
-.k-in{color:#4ade80}.k-out{color:#fca5a5}
-
-/* Konten */
-.c{background:#fdf5f8;color:#3b1530;padding:.9em 1em;display:flex;flex-direction:column;gap:.55em}
-.c-top{display:flex;justify-content:space-between;align-items:center}
-.c-top b{font-size:.85em;letter-spacing:-.02em}
-.c-top small{display:block;font-size:.45em;color:#9b6b86;font-weight:600}
-.c-add{font-size:.5em;font-weight:800;color:#fff;background:linear-gradient(135deg,#ec4899,#a855f7);padding:.5em 1.1em;border-radius:1em}
-.c-week{display:grid;grid-template-columns:repeat(7,1fr);gap:.3em}
-.c-day{background:#fff;border-radius:.55em;padding:.3em 0 .35em;text-align:center;display:flex;flex-direction:column;align-items:center;gap:.1em;box-shadow:0 .1em .3em rgba(59,21,48,.06)}
-.c-day small{font-size:.4em;color:#9b6b86;font-weight:700}
-.c-day b{font-size:.6em}
-.c-day span{display:flex;gap:.15em;height:.35em}
-.c-day span i{width:.35em;height:.35em;border-radius:50%}
-.c-day.today{background:#3b1530;color:#fff}
-.c-day.today small{color:#f5c2dc}
-.c-board{flex:1;display:grid;grid-template-columns:repeat(3,1fr);gap:.45em;min-height:0}
-.c-col{background:#f7e6ee;border-radius:.7em;padding:.4em;display:flex;flex-direction:column;gap:.3em;min-height:0;overflow:hidden}
-.c-col>small{font-size:.45em;font-weight:800;display:flex;justify-content:space-between;color:#6b3a57;padding:0 .2em}
-.c-card{background:#fff;border-radius:.5em;padding:.3em;display:flex;gap:.35em;align-items:center;box-shadow:0 .1em .25em rgba(59,21,48,.07)}
-.c-th{width:1.7em;height:1.7em;border-radius:.4em;flex:none}
-.c-card span{display:flex;flex-direction:column;gap:.15em;min-width:0}
-.c-card span b{font-size:.45em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.c-card span em{font-size:.38em;font-weight:800;padding:.15em .6em;border-radius:1em;align-self:flex-start}
-.ig{background:#fce7f3;color:#be185d}.tt{background:#1f1f1f;color:#fff}.bl{background:#dbeafe;color:#1d4ed8}
-
-/* Navigation and composer tools */
-.nav{display:flex;gap:4px;margin-left:auto}
-.nav a{padding:9px 13px;border-radius:999px;text-decoration:none;font-size:.9rem;font-weight:550;color:var(--muted)}
-.nav a:hover{color:var(--text);background:rgba(255,255,255,.05)}
-.gallery-wrap{scroll-margin-top:24px}
-.tool{
-  display:inline-flex;align-items:center;gap:6px;cursor:pointer;flex:none;min-height:36px;padding:6px 12px 6px 9px;margin-left:-8px;
-  border-radius:999px;border:1px solid var(--line-2);background:rgba(255,255,255,.03);color:var(--text);font-weight:600;font-size:.84rem;
-}
-.tool:hover{border-color:var(--orange-2)}
-.tool svg{width:16px;height:16px;color:var(--orange-2)}
-.limit-note{margin:12px 4px 0;font-size:.88rem;color:#ffb48a}
-.context-added{margin:12px 4px 0;font-size:.88rem;color:var(--muted)}
-.sync{margin:26px 0 0;font-size:.92rem;color:var(--muted);text-align:center}
-.sync + .mode-note{margin-top:10px}
-.mode-note{max-width:660px;line-height:1.5}
-.mode-note + .mode-note{margin-top:8px;font-size:.8rem}
-.quiet{padding:6px 4px;border:0;background:none;cursor:pointer;color:var(--orange-2);font-weight:600;text-decoration:underline;text-underline-offset:3px;text-decoration-color:rgba(255,138,61,.4)}
-.quiet:hover{text-decoration-color:currentColor}
-
-/* Plan templates and examples */
-.plans{list-style:none;margin:0;padding:6px 8px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
-.pcard{display:flex;flex-direction:column;padding:22px;border-radius:18px;background:var(--panel);border:1px solid var(--line);min-width:0}
-.pcard h3{margin:0;font-size:1.12rem;letter-spacing:-.01em}
-.pcard > p{margin:8px 0 0;font-size:.9rem;line-height:1.55;color:var(--muted)}
-.stack{list-style:none;margin:16px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
-.stack li{padding:4px 10px;border-radius:999px;font-size:.78rem;font-weight:600;background:rgba(255,255,255,.05);border:1px solid var(--line)}
-.pcard details{margin:14px 0 18px;border-top:1px solid var(--line);font-size:.88rem;line-height:1.5}
-.pcard summary{display:flex;align-items:center;justify-content:space-between;cursor:pointer;padding:12px 0 4px;font-weight:600;list-style:none}
-.pcard summary::-webkit-details-marker{display:none}
-.pcard summary::after{content:"+";font-size:1.2rem;line-height:1;color:var(--orange-2)}
-.pcard details[open] summary::after{content:"−"}
-.pcard dl{margin:6px 0 0}
-.pcard dt{margin-top:10px;font-weight:600}
-.pcard dd{margin:2px 0 0;color:var(--muted)}
-.plan-link{
-  display:inline-flex;align-items:center;justify-content:center;min-height:44px;margin-top:auto;padding:10px 18px;border-radius:999px;
-  text-decoration:none;font-weight:650;font-size:.92rem;background:var(--panel-2);border:1px solid var(--line-2);
-}
-.plan-link:hover{border-color:var(--orange-2)}
-.show{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:16px;padding:6px 8px;margin:0;list-style:none}
-.show .pcard{padding:24px}
-.show .pcard:first-child{background:linear-gradient(150deg,#22202f,var(--panel) 60%);border-color:rgba(255,138,61,.35)}
-.show .plan-link{margin-top:20px}
-.show .pcard > p{margin-bottom:auto}
-.path{list-style:none;display:flex;flex-wrap:wrap;gap:6px 0;margin:18px 0 0;padding:0;font-size:.84rem;font-weight:600}
-.path li:not(:last-child)::after{content:"→";margin:0 8px;color:var(--orange-2)}
-.fine{margin:14px 8px 0;text-align:center;font-size:.82rem;color:var(--dim)}
-
-/* Dialogs */
-.dlg{
-  width:min(1120px,calc(100vw - 32px));max-width:none;height:min(860px,calc(100dvh - 32px));max-height:none;padding:0;overflow:hidden;
-  color:var(--text);background:var(--panel);border:1px solid var(--line-2);border-radius:20px;box-shadow:0 40px 120px -20px #000;
-}
-.dlg[open]{display:flex;flex-direction:column}
-.dlg::backdrop{background:rgba(4,7,18,.78)}
-.dlg.small{width:min(540px,calc(100vw - 32px));height:auto;max-height:calc(100dvh - 32px);overflow:auto}
-.d-head{display:flex;align-items:center;gap:8px;padding:14px 18px;border-bottom:1px solid var(--line)}
-.d-head > div{margin-right:auto;min-width:0}
-.d-head h2{margin:0;font-size:1.1rem;letter-spacing:-.01em}
-.d-head .tag{margin:0}
-.d-icon,.d-btn{cursor:pointer;border:1px solid var(--line-2);background:var(--panel-2);border-radius:999px;font-weight:600;font-size:.88rem;min-height:40px}
-.d-icon{width:40px;flex:none;padding:0;font-size:1.05rem}
-.d-btn{display:inline-flex;align-items:center;justify-content:center;padding:8px 16px;text-decoration:none;text-align:center}
-.d-icon:hover,.d-btn:hover:not(:disabled){border-color:var(--orange-2)}
-.d-btn.main{background:var(--orange-2);border-color:var(--orange-2);color:#241003}
-.d-btn:disabled{opacity:.5;cursor:not-allowed}
-.seg{display:flex;padding:3px;border-radius:999px;background:var(--bg)}
-.seg button{border:0;cursor:pointer;background:none;border-radius:999px;padding:7px 13px;font-size:.84rem;font-weight:600;color:var(--muted)}
-.seg button[aria-pressed="true"]{background:var(--panel-2);color:var(--text)}
-.stage{flex:1;min-height:0;overflow:auto;background:var(--bg);padding:20px;overscroll-behavior:contain}
-.d-foot{padding:14px 18px;border-top:1px solid var(--line)}
-.d-foot > p{margin:0 0 12px;font-size:.84rem;color:var(--muted)}
-.d-row{display:flex;flex-wrap:wrap;gap:8px}
-.d-row .d-btn:first-child{margin-right:auto}
-.confirm{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-.confirm p{flex:1 1 260px;margin:0;font-size:.9rem}
-.ctx{padding:20px}
-.ctx > p{margin:0 0 16px;font-size:.92rem;line-height:1.55;color:var(--muted)}
-.ctx label{display:block;margin-bottom:8px;font-weight:600}
-.ctx input[type=file]{width:100%;padding:12px;border-radius:14px;border:1px dashed var(--line-2);background:var(--bg);font-size:.88rem}
-.ctx input::file-selector-button{font:inherit;font-weight:600;color:var(--text);background:var(--panel-2);border:1px solid var(--line-2);border-radius:999px;padding:8px 14px;margin-right:12px;cursor:pointer}
-.ctx .error{margin:12px 0 0;color:#ffb48a}
-.ctx-preview{margin-top:20px}
-.ctx-preview h3{margin:0 0 10px;font-size:.95rem}
-.ctx-labels{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px}
-.ctx-label{display:inline-flex;align-items:center;gap:8px;min-height:36px;padding:6px 12px;border-radius:999px;border:1px solid var(--line-2);background:var(--panel-2);cursor:pointer;font-size:.86rem}
-.ctx-label:hover{border-color:var(--orange-2)}
-.ctx-preview blockquote{margin:14px 0 8px;padding:12px 14px;border-radius:12px;background:var(--bg);font-size:.9rem;line-height:1.5;overflow-wrap:anywhere}
-.ctx-preview p{margin:0;font-size:.84rem;color:var(--muted)}
-.ctx-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:20px}
-
-/* Interactive previews */
-.dm-wrap{container-type:inline-size;margin:0 auto;width:100%;border-radius:16px;overflow:hidden}
-.dlg[data-size="phone"] .dm-wrap{max-width:390px;border:6px solid #252d49;border-radius:32px}
-.dm{--ink:#222;--soft:#5d5d5d;--card:#fff;--edge:#ddd;--main:#333;--on:#fff;background:var(--back);color:var(--ink);padding:18px;font-size:.92rem;line-height:1.4;display:flex;flex-direction:column;gap:16px;min-height:480px}
-.dm :focus-visible{outline-color:var(--main)}
-.dm h3{margin:0 0 10px;font-size:1rem}
-.dm small{display:block;font-size:.78rem;color:var(--soft)}
-.dm ul{list-style:none;margin:0;padding:0}
-.dm-head,.dm-line{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.dm-head h3{margin:0;font-size:1.25rem}
-.dm-logo{font-size:1.1rem;letter-spacing:-.02em}
-.dm-badge{font-size:.8rem;font-weight:600;padding:5px 11px;border-radius:999px;background:var(--card);border:1px solid var(--edge)}
-.dm-card{background:var(--card);border:1px solid var(--edge);border-radius:14px;padding:14px;min-width:0}
-.dm-chips{display:flex;flex-wrap:wrap;gap:6px}
-.dm-chip{cursor:pointer;min-height:38px;padding:6px 13px;border-radius:999px;border:1px solid var(--edge);background:var(--card);color:var(--ink);font-size:.84rem;font-weight:600}
-.dm-chip[aria-pressed="true"]{background:var(--main);border-color:var(--main);color:var(--on)}
-.dm-chip[aria-pressed="true"] small{color:inherit}
-.dm-chip:disabled{cursor:not-allowed;text-decoration:line-through;opacity:.5}
-.dm-btn{cursor:pointer;min-height:38px;padding:7px 14px;border:0;border-radius:10px;background:var(--main);color:var(--on);font-size:.84rem;font-weight:700}
-.dm-btn:disabled,.dm-icon:disabled{opacity:.4;cursor:not-allowed}
-.dm-wide{width:100%;min-height:44px;margin-top:12px}
-.dm-icon{cursor:pointer;width:38px;height:38px;padding:0;border-radius:10px;border:1px solid var(--edge);background:var(--card);color:var(--ink);font-weight:700}
-.dm-split,.dm-stack{display:grid;gap:16px;align-content:start;min-width:0}
-.dm-side .dm-line{padding:7px 0}
-.dm-total{border-top:1px solid var(--edge);margin-top:6px}
-.dm-empty{margin:10px 0;color:var(--soft);font-size:.86rem}
-.dm-done{margin:12px 0 0;padding:12px;border-radius:10px;background:#e4f3e4;color:#17421f;font-size:.86rem;overflow-wrap:anywhere}
-.dm-list .dm-line{padding:10px 0;border-top:1px solid var(--edge)}
-.dm-list .dm-line:first-child{border-top:0}
-.dm-bar{display:block;height:7px;margin-top:7px;border-radius:9px;background:var(--edge);overflow:hidden}
-.dm-bar i{display:block;height:100%;border-radius:inherit}
-.dm-form label{display:block;margin-top:10px;font-size:.82rem;font-weight:600}
-.dm-form input,.dm-form select{display:block;width:100%;min-height:42px;margin-top:5px;padding:8px 11px;border-radius:9px;border:1px solid var(--edge);background:var(--back);color:var(--ink);font-size:1rem}
-.dk{--back:#fbf6ef;--ink:#2b1d14;--soft:#75604f;--edge:#e8dccd;--main:#8a4218}
-.dk-hero{display:flex;align-items:center;justify-content:space-between;padding:20px 24px;border-radius:16px;background:linear-gradient(120deg,#f3e3cf,#ecc9a5)}
-.dk-hero p{margin:6px 0 0;max-width:12em;font-size:1.55rem;font-weight:750;line-height:1.12;letter-spacing:-.03em}
-.dk-bag svg{display:block;height:84px}
-.dk-grid{display:grid;grid-template-columns:1fr;gap:10px}
-.dk-grid b{display:block;margin-top:10px}
-.dk-grid .dm-line{margin-top:8px;flex-wrap:wrap}
-.dk-img{display:grid;place-items:center;padding:12px;border-radius:10px}
-.dk-qty{display:flex;align-items:center;gap:9px}
-.ds{--back:#f3f6fc;--ink:#0f1d3d;--soft:#55658a;--edge:#dde5f3;--main:#1e3a8a;padding:0;gap:0}
-.ds-nav{padding:16px 18px;background:#1e3a8a;color:#fff;display:grid;gap:14px;align-content:start}
-.ds-nav .dm-chip{background:transparent;border-color:rgba(255,255,255,.35);color:#fff}
-.ds-nav .dm-chip[aria-pressed="true"]{background:#fff;color:#1e3a8a}
-.ds-nav :focus-visible{outline-color:#fde047}
-.ds-main{flex:1;padding:18px;display:grid;gap:14px;align-content:start;min-width:0}
-.ds-recap{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.ds-recap .dm-card{padding:11px}
-.ds-marks{display:flex;gap:4px}
-.ds-marks .dm-chip{padding:6px 9px;font-size:.78rem}
-.db{--back:linear-gradient(160deg,#f7f5ff,#eaf1ff);--ink:#1e1b4b;--soft:#625e8c;--edge:#dcd8f6;--main:#5646dc}
-.db-packs{display:grid;gap:8px}
-.db-pack{cursor:pointer;text-align:left;color:inherit;display:grid;gap:3px}
-.db-pack[aria-pressed="true"]{border-color:var(--main);box-shadow:inset 0 0 0 1px var(--main);background:#f1efff}
-.db-dates{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
-.db-dates .dm-chip{padding:8px 0;border-radius:11px}
-.db-sum{--edge:#4b478a;--main:#a7f3d0;--on:#053f2f;align-self:start;padding:18px;border-radius:16px;background:#1e1b4b;color:#fff}
-.db-sum .dm-line span{color:#c9c6ef}
-.df{--back:#0b1226;--ink:#e6ecff;--soft:#a2aed3;--card:#151e3b;--edge:#2b3658;--main:#4ade80;--on:#062b14}
-.df-balance{margin:4px 0 10px;font-size:1.9rem;font-weight:750;letter-spacing:-.03em}
-.df-chart svg{display:block;width:100%;height:90px}
-.df-warn{margin:8px 0 0;color:#fca5a5}
-.df-in{color:#4ade80}
-.dc{--back:#fdf5f8;--ink:#3b1530;--soft:#83546f;--edge:#efd6e2;--main:#a21c5f}
-.dc-board{display:grid;gap:10px}
-.dc-col{display:grid;gap:8px;align-content:start;padding:12px;border-radius:14px;background:#f7e6ee}
-.dc-col .dm-card{display:grid;gap:9px;padding:12px}
-.dc-tag{justify-self:start;padding:3px 9px;border-radius:99px;font-size:.74rem;font-weight:700}
-.dc-instagram{background:#fce7f3;color:#9d174d}.dc-tiktok{background:#1f1f1f;color:#fff}.dc-blog{background:#dbeafe;color:#1d4ed8}
-@container (min-width:430px){
-  .dk-grid{grid-template-columns:1fr 1fr}
-  .db-packs{grid-template-columns:repeat(3,1fr)}
-}
-@container (min-width:740px){
-  .dm{padding:26px}
-  .dm-split{grid-template-columns:minmax(0,1fr) 290px}
-  .dk-grid{grid-template-columns:repeat(3,1fr)}
-  .ds{padding:0;flex-direction:row}
-  .ds-nav{width:190px;padding:26px 16px}
-  .ds-nav .dm-chips{flex-direction:column}
-  .ds-nav .dm-chip{text-align:left}
-  .ds-main{padding:26px}
-  .dc-board{grid-template-columns:repeat(3,minmax(0,1fr))}
-}
-@media (max-width:900px){
-  .plans,.show{grid-template-columns:1fr;max-width:620px;margin-inline:auto}
-}
-@media (max-width:760px){
-  .nav{display:none}
-}
-@media (max-width:640px){
-  .dlg:not(.small){width:100vw;height:100dvh;border:0;border-radius:0}
-  .dlg .seg{display:none}
-  .stage{padding:10px}
-  .d-head{padding:10px 12px}
-  .d-foot{padding:10px 12px max(10px,env(safe-area-inset-bottom))}
-  .d-row{display:grid;grid-template-columns:1fr 1fr}
-  .d-row .d-btn:first-child{margin:0}
-  .d-row .main{grid-column:1/-1;grid-row:1}
-}
-
-/* Footer */
-.foot{text-align:center;padding:8px 16px 28px;font-size:.8rem;color:var(--dim)}
-
-/* Responsive */
-@media (max-width:1100px){
-  .gallery{
-    grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(250px,40%);
-    overflow-x:auto;scroll-snap-type:x mandatory;scroll-padding:0 16px;padding:6px 16px 18px;
-    scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.18) transparent;
-  }
-  .card{scroll-snap-align:start}
-  .card:hover,.card.picked{transform:none}
-}
-@media (max-width:640px){
-  .use,.tool,.quiet,.d-btn,.d-icon,.pcard summary{min-height:44px}
-  .top{padding:14px 16px}
-  .brand-name span{display:none}
-  .btn-ghost{padding:9px 13px;font-size:.86rem}
-  .gallery{grid-auto-columns:78%}
-  .hint .keys{display:none}
-  .box textarea{padding:16px 16px 4px;font-size:1rem}
-  .box-foot{padding:8px 10px 10px 16px}
-  .tab{padding:10px 13px 11px;font-size:.92rem}
-}
-@media (max-width:420px){
-  .brand-tile{width:36px;height:36px}
-  .btn-ghost{padding:8px 11px;font-size:.82rem;gap:6px}
-  .brand-name strong{font-size:1.05rem}
-  .pill-link .lbl-long{display:none}
-  .tab svg{display:none}
-}
-@media (prefers-reduced-motion:reduce){
-  *,*::before,*::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}
-}
-</style>
+<link rel="stylesheet" href="/src/client/beranda/beranda.css">
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
-  <symbol id="logo" viewBox="0 0 32 32">
-    <path d="M16 3 28 10 16 17 4 10Z" fill="#ffa45c"/>
-    <path d="M4 12 15 18.4V30L4 23.6Z" fill="#ff6a1f"/>
-    <path d="M17 18.4 28 12V23.6L17 30Z" fill="#d9500c"/>
-  </symbol>
-</svg>
-
 <header class="top">
   <a class="brand" href="index.html" aria-label="Rancangin, beranda">
-    <span class="brand-tile"><svg aria-hidden="true"><use href="#logo"/></svg></span>
-    <span class="brand-name"><strong>Rancangin</strong><span>perencana proyek</span></span>
+    <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
+      <path d="M16 3 28 10 16 17 4 10Z" fill="#ffa45c"/>
+      <path d="M4 12 15 18.4V30L4 23.6Z" fill="#ff6a1f"/>
+      <path d="M17 18.4 28 12V23.6L17 30Z" fill="#d9500c"/>
+    </svg>
+    <strong>Rancangin</strong>
   </a>
-  <nav class="nav" aria-label="Bagian halaman">
-    <a href="#galeri">Galeri</a><a href="#template">Template</a><a href="#showcase">Showcase</a>
-  </nav>
-  <a class="btn-ghost" href="ruang-kerja.html">
-    <span>Buka ruang kerja</span>
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-  </a>
+  <nav class="nav" aria-label="Bagian halaman"><a href="#galeri">Prototipe</a><a href="#template">Contoh plan</a></nav>
+  <a class="btn" href="ruang-kerja.html">Buka ruang kerja</a>
 </header>
 
 <main>
-  <h1 class="hero-title"><svg aria-hidden="true"><use href="#logo"/></svg><span>Mau bikin apa hari ini?</span></h1>
+  <section class="hero" aria-labelledby="judul">
+    <div class="hero-isi">
+      <h1 id="judul">Urai idemu jadi rencana kerja</h1>
+      <p class="lede">Tulis ide aplikasimu dan jawab tiga pertanyaan. Hasilnya PRD, roadmap, daftar task, dan mockup dalam satu ruang kerja.</p>
 
-  <form class="composer" id="composer" data-mode="chat" novalidate>
-    <div class="composer-head">
-      <div class="tabs" role="tablist" aria-label="Mode">
-        <button type="button" class="tab" role="tab" id="tab-chat" data-mode="chat" aria-selected="true" aria-controls="panel" tabindex="0">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>
-          Chat
-        </button>
-        <button type="button" class="tab" role="tab" id="tab-design" data-mode="design" aria-selected="false" aria-controls="panel" tabindex="-1">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.4 2.6a2 2 0 0 1 2.9 2.9L11 15.8 8.2 13Z"/><path d="M7.5 14.5c-2 0-3.5 1.6-3.5 3.5 0 1.3-.7 2-2 2 1 1 2.5 1.5 4 1.5 2.6 0 4.5-1.9 4.5-4.5"/></svg>
-          Desain
-        </button>
-      </div>
-      <a class="pill-link" href="ruang-kerja.html#contoh">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
-        Contoh <span class="lbl-long">hasil</span>
-      </a>
-    </div>
-    <div class="box" id="panel" role="tabpanel" aria-labelledby="tab-chat">
-      <label for="idea" class="sr-only">Ide proyek</label>
-      <textarea id="idea" rows="3" placeholder="Ceritakan ide aplikasimu, atau tanya apa saja…" aria-describedby="count limit-note mode-note"></textarea>
-      <div class="box-foot">
-        <div class="hint">
-          <button type="button" class="tool" data-context aria-haspopup="dialog">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            Konteks
-          </button>
-          <span class="keys"><kbd>Enter</kbd> kirim · <kbd>Shift</kbd>+<kbd>Enter</kbd> baris baru</span>
-          <span class="count" id="count">0/8000</span>
+      <form class="composer" id="composer" data-mode="chat" novalidate>
+        <div class="composer-head">
+          <div class="tabs" role="tablist" aria-label="Mode">
+            <button type="button" class="tab" role="tab" id="tab-chat" data-mode="chat" aria-selected="true" aria-controls="panel" tabindex="0">Chat</button>
+            <button type="button" class="tab" role="tab" id="tab-design" data-mode="design" aria-selected="false" aria-controls="panel" tabindex="-1">Desain</button>
+          </div>
+          <a href="ruang-kerja.html#contoh">Lihat contoh hasil</a>
         </div>
-        <button type="submit" class="send" id="send" disabled>
-          Kirim
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
-        </button>
-      </div>
+        <div class="box" id="panel" role="tabpanel" aria-labelledby="tab-chat">
+          <label for="idea" class="sr-only">Ide proyek</label>
+          <textarea id="idea" rows="3" placeholder="Ceritakan ide aplikasimu dan siapa penggunanya…" aria-describedby="count limit-note mode-note"></textarea>
+          <div class="box-foot">
+            <button type="button" class="tool" data-context aria-haspopup="dialog"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Konteks</button>
+            <span class="keys"><kbd>Shift</kbd> <kbd>Enter</kbd> untuk baris baru</span>
+            <span class="count" id="count">0/8000</span>
+            <button type="submit" class="send" id="send" disabled>Kirim</button>
+          </div>
+        </div>
+        <p class="limit-note" id="limit-note" role="status" hidden></p>
+        <p class="context-added" id="context-added" hidden><span>Konteks stack sudah masuk ke ide.</span> <button type="button" class="quiet" id="context-undo">Hapus konteks</button></p>
+      </form>
+      <p class="mode-note" id="mode-note" aria-live="polite">Plan baru disusun setelah kamu menyetujui ruang lingkupnya.</p>
+      <p class="sync">Sudah punya aplikasi? <button type="button" class="quiet" data-context aria-haspopup="dialog">Impor stack dari berkas</button></p>
+      <p class="simpan">Plan tersimpan di peramban ini, tanpa akun. Penyusunannya berjalan offline; di ruang kerja kamu bisa beralih ke AI kapan saja.</p>
     </div>
-    <p class="limit-note" id="limit-note" role="status" hidden></p>
-    <p class="context-added" id="context-added" hidden><span>Konteks stack sudah masuk ke ide.</span> <button type="button" class="quiet" id="context-undo">Hapus konteks</button></p>
-  </form>
-  <p class="sync"><span>Sudah punya aplikasi?</span> <button type="button" class="quiet" data-context aria-haspopup="dialog">Impor stack dari berkas</button></p>
-  <p class="mode-note" id="mode-note" aria-live="polite"><b>Mode Chat:</b> ngobrol untuk menyusun rencana proyek dari idemu.</p>
-  <p class="mode-note">Plan disimpan di peramban ini. Offline berbasis aturan adalah pilihan bawaan. Di rancangin.cuinc99.dev, Cloudflare AI dan SandBase (bila aktif) bisa dipakai tanpa batas harian, dengan jeda bersama 8 detik antar permintaan.</p>
+    <div class="hero-gambar">
+      <svg class="urai" viewBox="60 0 500 632" role="img" aria-label="Gambar urai: idemu di paling atas, lalu lembar PRD, Roadmap, Task, dan Desain yang keluar dari satu kotak.">
+        <path class="bantu" d="M80 87V477M380 87V477"/>
+        <path class="rongga" d="M230 402L380 477L230 552L80 477Z"/>
+        <path class="rongga dalam" d="M230 402L380 477L230 552Z"/>
+        <g class="lapis kertas" style="--n:4">
+          <path class="tebal" d="M80 399v7l150 75 150-75v-7l-150 75Z"/>
+          <g transform="matrix(.75 .375 -.75 .375 230 324)">
+            <path class="muka" d="M0 0H200V200H0Z"/>
+            <path class="atas" d="M0 0H200V26H0Z"/>
+            <path class="petak" d="M18 44H66V84H18ZM76 44H124V84H76ZM134 44H182V84H134Z"/>
+            <path class="batang" d="M22 176V150H42V176ZM50 176V132H70V176ZM78 176V142H98V176ZM106 176V120H126V176ZM134 176V130H154V176ZM162 176V104H182V176Z"/>
+            <path class="alas" d="M16 176H188"/>
+          </g>
+        </g>
+        <g class="lapis" style="--n:3">
+          <path class="tebal" d="M80 321v7l150 75 150-75v-7l-150 75Z"/>
+          <g transform="matrix(.75 .375 -.75 .375 230 246)">
+            <path class="muka" d="M0 0H200V200H0Z"/>
+            <path class="s0" d="M18 180H50"/><path class="s1" d="M62 180H94"/><path class="s2" d="M106 180H138"/><path class="s3" d="M150 180H182"/>
+            <path class="kotak" d="M14 132H54V164H14ZM14 92H54V124H14ZM14 52H54V84H14ZM58 132H98V164H58ZM58 92H98V124H58ZM102 132H142V164H102ZM102 92H142V124H102ZM102 52H142V84H102ZM102 12H142V44H102ZM146 132H186V164H146Z"/>
+          </g>
+        </g>
+        <g class="lapis" style="--n:2">
+          <path class="tebal" d="M80 243v7l150 75 150-75v-7l-150 75Z"/>
+          <g transform="matrix(.75 .375 -.75 .375 230 168)">
+            <path class="muka" d="M0 0H200V200H0Z"/>
+            <path class="cabang" d="M66 104C88 104 88 46 110 46M66 104H110M66 104C88 104 88 162 110 162"/>
+            <path class="simpul" d="M22 90H66V118H22Z"/>
+            <path class="kotak" d="M110 32H178V60H110ZM110 90H178V118H110ZM110 148H178V176H110Z"/>
+          </g>
+        </g>
+        <g class="lapis kertas" style="--n:1">
+          <path class="tebal" d="M80 165v7l150 75 150-75v-7l-150 75Z"/>
+          <g transform="matrix(.75 .375 -.75 .375 230 90)">
+            <path class="muka" d="M0 0H200V200H0Z"/>
+            <path class="judul" d="M26 32H160"/>
+            <path class="baris" d="M26 58H174M26 74H160M26 90H168M26 106H120M26 134H172M26 150H150M26 166H164"/>
+          </g>
+        </g>
+        <g class="lapis tutup" style="--n:0"><path d="M80 87v7l150 75 150-75v-7l-150 75Z"/><path d="M230 12l150 75-150 75-150-75Z"/></g>
+        <path class="kiri" d="M80 481L227 554.5V624L80 550.5Z"/>
+        <path class="kanan" d="M380 481L233 554.5V624L380 550.5Z"/>
+        <g class="ket" style="--n:0"><path d="M384 87H412"/><text x="422" y="85">Idemu</text><text class="kecil" x="422" y="104">beberapa kalimat</text></g>
+        <g class="ket" style="--n:1"><path d="M384 165H412"/><text x="422" y="163">PRD</text><text class="kecil" x="422" y="182">tujuh bagian</text></g>
+        <g class="ket" style="--n:2"><path d="M384 243H412"/><text x="422" y="241">Roadmap</text><text class="kecil" x="422" y="260">fitur dan fase</text></g>
+        <g class="ket" style="--n:3"><path d="M384 321H412"/><text x="422" y="319">Task</text><text class="kecil" x="422" y="338">siap dikerjakan</text></g>
+        <g class="ket" style="--n:4"><path d="M384 399H412"/><text x="422" y="397">Desain</text><text class="kecil" x="422" y="416">mockup halaman</text></g>
+      </svg>
+    </div>
+  </section>
 
-  <section class="gallery-wrap" id="galeri" aria-labelledby="gallery-title">
-    <div class="gallery-head">
+  <section class="bagian" id="galeri" aria-labelledby="gallery-title">
+    <div class="bagian-head">
       <h2 id="gallery-title">Mulai dari desain yang bisa dicoba</h2>
       <p>Buka kartu untuk mencoba prototipenya, atau langsung pakai idenya dan ubah sesukamu.</p>
     </div>
@@ -670,10 +147,9 @@ main{flex:1;display:flex;flex-direction:column;align-items:center;padding:clamp(
           </div>
         </div>
         <div class="cap">
-          <span class="tag">Toko</span>
-          <h3><button type="button" class="pick" aria-haspopup="dialog">Toko Kopi Senja<span class="sr-only">, buka preview</span></button></h3>
+          <h3><button type="button" class="pick" aria-haspopup="dialog">Toko Kopi Senja<span class="sr-only">, coba prototipe</span></button></h3>
           <p>Katalog produk, keranjang, dan admin stok.</p>
-          <div class="card-act"><span aria-hidden="true">Lihat preview</span><button type="button" class="use" aria-label="Pakai ide Toko Kopi Senja">Pakai ide</button></div>
+          <button type="button" class="use" aria-label="Pakai ide Toko Kopi Senja">Pakai ide</button>
         </div>
       </li>
 
@@ -716,10 +192,9 @@ main{flex:1;display:flex;flex-direction:column;align-items:center;padding:clamp(
           </div>
         </div>
         <div class="cap">
-          <span class="tag">Sekolah</span>
-          <h3><button type="button" class="pick" aria-haspopup="dialog">Portal Sekolah<span class="sr-only">, buka preview</span></button></h3>
+          <h3><button type="button" class="pick" aria-haspopup="dialog">Portal Sekolah<span class="sr-only">, coba prototipe</span></button></h3>
           <p>Jadwal, absensi, dan progres tugas kelas.</p>
-          <div class="card-act"><span aria-hidden="true">Lihat preview</span><button type="button" class="use" aria-label="Pakai ide Portal Sekolah">Pakai ide</button></div>
+          <button type="button" class="use" aria-label="Pakai ide Portal Sekolah">Pakai ide</button>
         </div>
       </li>
 
@@ -752,10 +227,9 @@ main{flex:1;display:flex;flex-direction:column;align-items:center;padding:clamp(
           </div>
         </div>
         <div class="cap">
-          <span class="tag">Booking</span>
-          <h3><button type="button" class="pick" aria-haspopup="dialog">Booking Studio<span class="sr-only">, buka preview</span></button></h3>
+          <h3><button type="button" class="pick" aria-haspopup="dialog">Booking Studio<span class="sr-only">, coba prototipe</span></button></h3>
           <p>Kalender, slot jam, dan konfirmasi pesanan.</p>
-          <div class="card-act"><span aria-hidden="true">Lihat preview</span><button type="button" class="use" aria-label="Pakai ide Booking Studio">Pakai ide</button></div>
+          <button type="button" class="use" aria-label="Pakai ide Booking Studio">Pakai ide</button>
         </div>
       </li>
 
@@ -793,10 +267,9 @@ main{flex:1;display:flex;flex-direction:column;align-items:center;padding:clamp(
           </div>
         </div>
         <div class="cap">
-          <span class="tag">Keuangan</span>
-          <h3><button type="button" class="pick" aria-haspopup="dialog">Dompet Keluarga<span class="sr-only">, buka preview</span></button></h3>
+          <h3><button type="button" class="pick" aria-haspopup="dialog">Dompet Keluarga<span class="sr-only">, coba prototipe</span></button></h3>
           <p>Saldo, anggaran per kategori, dan tren.</p>
-          <div class="card-act"><span aria-hidden="true">Lihat preview</span><button type="button" class="use" aria-label="Pakai ide Dompet Keluarga">Pakai ide</button></div>
+          <button type="button" class="use" aria-label="Pakai ide Dompet Keluarga">Pakai ide</button>
         </div>
       </li>
 
@@ -836,26 +309,43 @@ main{flex:1;display:flex;flex-direction:column;align-items:center;padding:clamp(
           </div>
         </div>
         <div class="cap">
-          <span class="tag">Konten</span>
-          <h3><button type="button" class="pick" aria-haspopup="dialog">Kalender Konten<span class="sr-only">, buka preview</span></button></h3>
+          <h3><button type="button" class="pick" aria-haspopup="dialog">Kalender Konten<span class="sr-only">, coba prototipe</span></button></h3>
           <p>Papan Ide–Produksi–Terbit per platform.</p>
-          <div class="card-act"><span aria-hidden="true">Lihat preview</span><button type="button" class="use" aria-label="Pakai ide Kalender Konten">Pakai ide</button></div>
+          <button type="button" class="use" aria-label="Pakai ide Kalender Konten">Pakai ide</button>
         </div>
       </li>
 
     </ul>
   </section>
 
-  <section class="gallery-wrap" id="template" aria-labelledby="template-title">
-    <div class="gallery-head">
-      <h2 id="template-title">Template rencana siap pakai</h2>
-      <p>Mulai dari kasus yang sudah terarah, lalu sesuaikan dengan kebutuhanmu.</p>
+  <section class="bagian" id="template" aria-labelledby="template-title">
+    <div class="bagian-head">
+      <h2 id="template-title">Baca plan yang sudah jadi</h2>
+      <p>Contoh buatan Rancangin, bukan proyek atau testimoni pengguna. Duplikasi plannya di ruang kerja untuk mulai mengubah.</p>
     </div>
     <ul class="plans">
       <li class="pcard">
-        <h3>Portal sekolah</h3>
-        <p>Untuk guru yang ingin jadwal, absensi, dan tugas kelas ada di satu tempat.</p>
-        <ul class="stack" aria-label="Saran stack"><li>Next.js</li><li>PostgreSQL</li><li>Prisma</li></ul>
+        <div>
+          <h3>Dashboard penjualan toko</h3>
+          <p>Penjualan dari dua marketplace dan toko offline dalam satu dashboard. Percakapan awalnya ikut disertakan.</p>
+        </div>
+        <details>
+          <summary>Lihat cakupan</summary>
+          <dl>
+            <dt>Halaman</dt><dd>Ringkasan penjualan, catat transaksi, laporan kanal.</dd>
+            <dt>Fokus awal</dt><dd>Omzet hari ini dan bulan berjalan tanpa menghitung ulang.</dd>
+            <dt>Isi plan</dt><dd>6 fitur dan 65 task.</dd>
+          </dl>
+        </details>
+        <a class="plan-link" href="ruang-kerja.html#contoh" aria-label="Buka contoh Dashboard penjualan toko">Buka contoh</a>
+      </li>
+      <li class="pcard">
+        <div>
+          <h3>Portal sekolah</h3>
+          <p>Untuk guru yang ingin jadwal, absensi, dan tugas kelas ada di satu tempat.</p>
+          <p class="saran">Saran stack:</p>
+          <ul class="stack" aria-label="Saran stack"><li>Next.js</li><li>PostgreSQL</li><li>Prisma</li></ul>
+        </div>
         <details>
           <summary>Lihat cakupan</summary>
           <dl>
@@ -864,12 +354,15 @@ main{flex:1;display:flex;flex-direction:column;align-items:center;padding:clamp(
             <dt>Perlu diputuskan</dt><dd>Hak akses guru, siswa, dan orang tua, serta perlindungan data siswa.</dd>
           </dl>
         </details>
-        <a class="plan-link" href="ruang-kerja.html#template=sekolah" aria-label="Lihat plan Portal sekolah">Lihat plan</a>
+        <a class="plan-link" href="ruang-kerja.html#template=sekolah" aria-label="Buka plan Portal sekolah">Buka plan</a>
       </li>
       <li class="pcard">
-        <h3>Booking studio foto</h3>
-        <p>Untuk pemilik studio yang ingin pelanggan memilih paket dan jam tanpa bolak-balik chat.</p>
-        <ul class="stack" aria-label="Saran stack"><li>Laravel</li><li>Livewire</li><li>MySQL</li></ul>
+        <div>
+          <h3>Booking studio foto</h3>
+          <p>Untuk pemilik studio yang ingin pelanggan memilih paket dan jam tanpa bolak-balik chat.</p>
+          <p class="saran">Saran stack:</p>
+          <ul class="stack" aria-label="Saran stack"><li>Laravel</li><li>Livewire</li><li>MySQL</li></ul>
+        </div>
         <details>
           <summary>Lihat cakupan</summary>
           <dl>
@@ -878,12 +371,15 @@ main{flex:1;display:flex;flex-direction:column;align-items:center;padding:clamp(
             <dt>Perlu diputuskan</dt><dd>Batas waktu pembatalan dan cara mengirim pengingat.</dd>
           </dl>
         </details>
-        <a class="plan-link" href="ruang-kerja.html#template=studio" aria-label="Lihat plan Booking studio foto">Lihat plan</a>
+        <a class="plan-link" href="ruang-kerja.html#template=studio" aria-label="Buka plan Booking studio foto">Buka plan</a>
       </li>
       <li class="pcard">
-        <h3>Dompet keluarga</h3>
-        <p>Untuk keluarga yang ingin mencatat pengeluaran bersama dan menjaga anggaran bulanan.</p>
-        <ul class="stack" aria-label="Saran stack"><li>React</li><li>Supabase</li><li>PWA</li></ul>
+        <div>
+          <h3>Dompet keluarga</h3>
+          <p>Untuk keluarga yang ingin mencatat pengeluaran bersama dan menjaga anggaran bulanan.</p>
+          <p class="saran">Saran stack:</p>
+          <ul class="stack" aria-label="Saran stack"><li>React</li><li>Supabase</li><li>PWA</li></ul>
+        </div>
         <details>
           <summary>Lihat cakupan</summary>
           <dl>
@@ -892,60 +388,58 @@ main{flex:1;display:flex;flex-direction:column;align-items:center;padding:clamp(
             <dt>Perlu diputuskan</dt><dd>Siapa yang boleh mengubah catatan dan cara menyelaraskan perangkat.</dd>
           </dl>
         </details>
-        <a class="plan-link" href="ruang-kerja.html#template=keluarga" aria-label="Lihat plan Dompet keluarga">Lihat plan</a>
+        <a class="plan-link" href="ruang-kerja.html#template=keluarga" aria-label="Buka plan Dompet keluarga">Buka plan</a>
+      </li>
+      <li class="pcard">
+        <div>
+          <h3>Toko Kopi Senja</h3>
+          <p>Katalog biji kopi, keranjang, checkout WhatsApp, dan admin stok.</p>
+        </div>
+        <details>
+          <summary>Lihat cakupan</summary>
+          <dl>
+            <dt>Halaman</dt><dd>Katalog produk, detail produk, keranjang, admin toko.</dd>
+          </dl>
+        </details>
+        <a class="plan-link" href="ruang-kerja.html#template=kopi" aria-label="Buka plan Toko Kopi Senja">Buka plan</a>
+      </li>
+      <li class="pcard">
+        <div>
+          <h3>Kalender Konten</h3>
+          <p>Alur Ide, Produksi, dan Terbit dengan brief, checklist, serta jadwal mingguan.</p>
+        </div>
+        <details>
+          <summary>Lihat cakupan</summary>
+          <dl>
+            <dt>Halaman</dt><dd>Papan kanban, kalender mingguan, detail konten.</dd>
+          </dl>
+        </details>
+        <a class="plan-link" href="ruang-kerja.html#template=konten" aria-label="Buka plan Kalender Konten">Buka plan</a>
       </li>
     </ul>
     <p class="fine">Stack di atas adalah saran awal. Sesuaikan dengan kemampuan tim dan aplikasi yang sudah ada.</p>
   </section>
-
-  <section class="gallery-wrap" id="showcase" aria-labelledby="showcase-title">
-    <div class="gallery-head">
-      <h2 id="showcase-title">Showcase contoh plan</h2>
-      <p>Contoh buatan Rancangin, bukan proyek atau testimoni pengguna.</p>
-    </div>
-    <ul class="show">
-      <li class="pcard">
-        <span class="tag">Contoh lengkap</span>
-        <h3>Dashboard penjualan toko</h3>
-        <p>Penjualan dari dua marketplace dan toko offline dalam satu dashboard. Ikuti percakapan awalnya sampai menjadi daftar kerja.</p>
-        <ol class="path" aria-label="Isi contoh"><li>Ringkasan</li><li>PRD</li><li>Roadmap</li><li>Task</li><li>Desain</li></ol>
-        <a class="plan-link" href="ruang-kerja.html#contoh" aria-label="Buka contoh Dashboard penjualan toko">Buka contoh lengkap</a>
-      </li>
-      <li class="pcard">
-        <span class="tag">Toko</span>
-        <h3>Toko Kopi Senja</h3>
-        <p>Katalog biji kopi, keranjang, checkout WhatsApp, dan admin stok.</p>
-        <a class="plan-link" href="ruang-kerja.html#template=kopi" aria-label="Lihat plan Toko Kopi Senja">Lihat plan</a>
-      </li>
-      <li class="pcard">
-        <span class="tag">Konten</span>
-        <h3>Kalender Konten</h3>
-        <p>Alur Ide, Produksi, dan Terbit dengan brief, checklist, serta jadwal mingguan.</p>
-        <a class="plan-link" href="ruang-kerja.html#template=konten" aria-label="Lihat plan Kalender Konten">Lihat plan</a>
-      </li>
-    </ul>
-  </section>
 </main>
 
-<footer class="foot">Rancangin · dari ide jadi rencana proyek.</footer>
+<footer class="foot">Rancangin, ruang perencanaan produk berbahasa Indonesia.</footer>
 
 <dialog class="dlg" id="preview" data-size="desktop" aria-labelledby="preview-title">
   <div class="d-head">
-    <div><span class="tag" id="preview-tag"></span><h2 id="preview-title"></h2></div>
-    <div class="seg" role="group" aria-label="Ukuran preview">
+    <div><h2 id="preview-title"></h2></div>
+    <div class="seg" role="group" aria-label="Ukuran prototipe">
       <button type="button" data-view="desktop" aria-pressed="true">Desktop</button>
       <button type="button" data-view="phone" aria-pressed="false">Ponsel</button>
     </div>
-    <button type="button" class="d-icon" id="preview-prev" aria-label="Desain sebelumnya">←</button>
-    <button type="button" class="d-icon" id="preview-next" aria-label="Desain berikutnya">→</button>
-    <button type="button" class="d-icon" data-close aria-label="Tutup preview">×</button>
+    <button type="button" class="d-icon" id="preview-prev" aria-label="Desain sebelumnya"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+    <button type="button" class="d-icon" id="preview-next" aria-label="Desain berikutnya"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+    <button type="button" class="d-icon" data-close aria-label="Tutup prototipe"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   </div>
   <div class="stage" id="preview-stage" role="region" aria-label="Prototipe interaktif" tabindex="0"></div>
   <p class="sr-only" id="preview-status" role="status"></p>
   <div class="d-foot">
     <p>Prototipe dengan data contoh. Tidak ada yang disimpan atau dikirim. <button type="button" class="quiet" id="preview-reset">Ulangi demo</button></p>
     <div class="d-row" id="preview-actions">
-      <a class="d-btn" id="preview-plan" href="ruang-kerja.html#template=kopi">Lihat plan</a>
+      <a class="d-btn" id="preview-plan" href="ruang-kerja.html#template=kopi">Buka plan</a>
       <button type="button" class="d-btn" id="use-chat">Pakai ide</button>
       <button type="button" class="d-btn main" id="use-design">Pakai di mode Desain</button>
     </div>
@@ -961,7 +455,7 @@ main{flex:1;display:flex;flex-direction:column;align-items:center;padding:clamp(
 <dialog class="dlg small" id="context" aria-labelledby="context-title">
   <div class="d-head">
     <div><h2 id="context-title">Impor stack aplikasimu</h2></div>
-    <button type="button" class="d-icon" data-close aria-label="Tutup impor">×</button>
+    <button type="button" class="d-icon" data-close aria-label="Tutup impor"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   </div>
   <div class="ctx">
     <p id="context-help">Berkas dibaca di peramban ini dan tidak diunggah. Rancangin hanya mengenali nama stack populer. Nama proyek, versi, script, dan isi lain tidak diambil.</p>

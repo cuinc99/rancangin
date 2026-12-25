@@ -32,8 +32,9 @@ npm run dev                       # http://localhost:5173
 
 | Lokasi | Isi |
 |---|---|
-| `index.html`, `src/client/beranda/` | Beranda, HTML dan JavaScript biasa |
+| `index.html`, `src/client/beranda/` | Beranda, HTML dan JavaScript biasa. `prototipe.css` khusus demo interaktif di galeri |
 | `ruang-kerja.html`, `src/client/workspace/` | Ruang kerja |
+| `src/client/dasar.css` | Huruf, warna, dan ukuran bersama. Warna baru ditambahkan di sini, bukan di tiap halaman |
 | `src/shared/` | Model plan dan tipe data, dipakai browser dan server |
 | `src/server/` | Worker: Hono, Zod, dan Drizzle |
 | `migrations/` | Migrasi D1 |
@@ -42,6 +43,10 @@ npm run dev                       # http://localhost:5173
 ## Menambah fitur
 
 **Tampilan.** Tulis komponen Svelte di `src/client/workspace/`, daftarkan di `svelte-views.ts`, lalu pasang dari `app.js` dengan `RancanginSvelte.mount(nama, target, props)`. Contohnya `PlanSaya.svelte`. `app.js` masih skrip lama dan dipindahkan bertahap: bagian yang sedang diubah saja.
+
+**Gaya.** Oranye hanya untuk aksi utama, fokus, dan penanda posisi. Warna status task selalu ditemani tulisan. Kelas `.kertas` memakai warna terang dan hanya untuk hasil yang diserahkan: PRD dan mockup. Bentuk map bertab dipakai untuk tab ruang kerja, tahap produk, dan kotak ide di beranda; latar kisi hanya di kanvas yang bisa digeser. Di bawah 680 px ruang kerja menampilkan satu panel bergantian lewat `data-panel`, jadi periksa tampilan baru di 390 px juga. Huruf Plus Jakarta Sans ikut di hasil build (`font-src 'self'`); aset dari situs lain ditolak CSP.
+
+**Data plan.** Perubahan manual pada task dan PRD lewat `editPlan()` di `app.js`, yang memakai `addTask`, `editTask`, `removeTask`, atau `editSection` dari `model.ts`. Jalur itu menyimpan dulu, baru mengubah layar. Bila tab lain menulis, `syncTabs()` memuat ulang plan, atau menundanya selama dialog terbuka.
 
 **API.** Buat rute Hono di `src/server/`, validasi masukannya dengan Zod, lalu pasang di `index.ts` dengan `app.route('/api/...', rute)`. Header keamanan dan penolakan host asing berlaku otomatis. Rute yang mengubah data juga harus memeriksa `Origin` seperti `plan/route.ts`.
 

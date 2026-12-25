@@ -181,7 +181,13 @@ test('ZIP lengkap berisi dokumen dan data tanpa berkas eksekusi; ekspor lama tet
   plan.features[0].name = '<script>alert(1)</script>';
   assert.deepEqual(Object.keys(Model.exportFiles(plan)), ['PRD.md', 'fitur.md', 'task.md']);
   const files = Model.bundleFiles(plan);
-  assert.deepEqual(Object.keys(files), ['PRD.md', 'fitur.md', 'task.md', 'DESIGN.md', 'roadmap.md', 'tasks.json']);
+  const perFeature = Object.keys(files).filter(name => name.startsWith('fitur/'));
+  assert.deepEqual(Object.keys(files), ['PRD.md', 'fitur.md', 'task.md', ...perFeature, 'DESIGN.md', 'roadmap.md', 'tasks.json']);
+  assert.equal(perFeature.length, plan.features.length);
+  // Nama fitur tidak pernah membentuk jalur berkas.
+  assert.equal(perFeature[0], 'fitur/01-script-alert-1-script.md');
+  assert.doesNotMatch(files[perFeature[0]], /<script>/);
+  assert.match(files[perFeature[0]], /, Gagal\)/);
   for (const name of ['DESIGN.md', 'roadmap.md', 'fitur.md']) assert.doesNotMatch(files[name], /<script>/, name);
   for (const page of plan.pages) assert.ok(files['DESIGN.md'].includes(page));
   for (const phase of Model.phases) assert.ok(files['roadmap.md'].includes('## ' + phase));
@@ -192,7 +198,7 @@ test('ZIP lengkap berisi dokumen dan data tanpa berkas eksekusi; ekspor lama tet
   const zip = makeZip(files, {date: new Date(2026, 0, 1)});
   const view = new DataView(zip.buffer);
   assert.equal(view.getUint32(0, true), 0x04034b50);
-  assert.equal(view.getUint16(zip.length - 12, true), 6);
+  assert.equal(view.getUint16(zip.length - 12, true), Object.keys(files).length);
 });
 
 test('klarifikasi bertahap mengisi tiga jawaban, menyimpan multiline dalam satu slot, lewati, dan asumsi', () => {
@@ -566,7 +572,7 @@ test('tahap produk terpisah dari fase task dan mengikuti seluruh progres', () =>
   plan.tasks[0].status = 2;
   assert.deepEqual(stages()[2], ['Implementasi', 'Berjalan', '1/65 task selesai']);
   plan.tasks[1].status = 3;
-  assert.deepEqual(stages()[2], ['Implementasi', 'Perlu perhatian', '1/65 task selesai · 1 gagal']);
+  assert.deepEqual(stages()[2], ['Implementasi', 'Perlu perhatian', '1/65 task selesai, 1 gagal']);
   Model.setStatuses(plan, plan.tasks.map(t => t.id), 2);
   assert.deepEqual(stages()[2], ['Implementasi', 'Selesai', '65/65 task selesai']);
   assert.match(Model.bundleFiles(plan)['roadmap.md'], /- Prototipe: Opsional/);
@@ -656,4 +662,70 @@ test('revisi plan AI lama menjadi rinci mempertahankan task yang sudah disentuh 
   assert.equal(crowded.tasks.length, 1000);
   assert.ok(Model.validPlan(crowded));
   assert.ok(crowded.tasks.slice(-2).every(t => t.status !== 0), 'yang berstatus didahulukan');
+});
+
+test('task ditambah, diubah, dan dihapus dengan batas yang sama seperti plan yang sah', () => {
+  const {plan} = Model.sample();
+  const [first, second] = plan.features;
+  const input = {title: '  Kirim\n  pengingat ', feature: first.id, subfeature: first.subfeatures[0].id, phase: 1, priority: 0};
+  const task = Model.addTask(plan, input);
+  assert.equal(plan.tasks.at(-1), task);
+  assert.deepEqual([task.title, task.status, task.subfeature, Model.priorityOf(task)], ['Kirim pengingat', 0, first.subfeatures[0].id, 0]);
+  assert.ok(Model.validPlan(plan));
+
+  task.status = 2;
+  Model.editTask(plan, task.id, {...input, title: 'Kirim laporan', feature: second.id, priority: 2});
+  assert.deepEqual([task.title, task.feature, task.status, Model.priorityOf(task)], ['Kirim laporan', second.id, 2, 2]);
+  assert.equal('subfeature' in task, false, 'subfitur dari fitur lain dilepas');
+  assert.ok(Model.validPlan(plan));
+
+  const before = copy(plan);
+  for (const [change, message] of [
+    [{title: ' \n '}, /belum diisi/], [{title: 'x'.repeat(Model.titleLimit + 3)}, /kelebihan 3 karakter/],
+    [{feature: 'tidak-ada'}, /Fitur task tidak ditemukan/], [{phase: 3}, /Fase/], [{phase: 0.5}, /Fase/], [{phase: NaN}, /Fase/]
+  ]) {
+    assert.throws(() => Model.addTask(plan, {...input, ...change}), message);
+    assert.throws(() => Model.editTask(plan, task.id, {...input, ...change}), message);
+  }
+  assert.throws(() => Model.editTask(plan, 'tidak-ada', input), /Task tidak ditemukan/);
+  assert.throws(() => Model.removeTask(plan, 'tidak-ada'), /Task tidak ditemukan/);
+  assert.deepEqual(copy(plan), before, 'penolakan tidak mengubah plan');
+
+  Model.addTask(plan, {...input, title: 'x'.repeat(Model.titleLimit)});
+  assert.ok(Model.validPlan(plan), 'judul sepanjang batas diterima');
+  for (const {id} of plan.tasks.slice(1)) Model.removeTask(plan, id);
+  assert.throws(() => Model.removeTask(plan, plan.tasks[0].id), /minimal satu task/);
+  assert.ok(Model.validPlan(plan));
+});
+
+test('jumlah task berhenti di batas yang masih diterima validPlan', () => {
+  const {plan} = Model.sample();
+  const input = {title: 'Task', feature: plan.features[0].id, phase: 0, priority: 1};
+  assert.throws(() => { for (;;) Model.addTask(plan, input); }, /batas terbanyaknya/);
+  assert.ok(Model.validPlan(plan));
+  assert.equal(new Set(plan.tasks.map(task => task.id)).size, plan.tasks.length);
+});
+
+test('bagian PRD bisa diganti kecuali skema data terstruktur', () => {
+  const {plan} = Model.sample();
+  Model.editSection(plan, 1, ' Baris satu\r\nBaris dua \n');
+  assert.equal(plan.prd[1], 'Baris satu\nBaris dua');
+  Model.editSection(plan, 1, 'x'.repeat(Model.sectionLimit));
+  assert.ok(Model.validPlan(plan));
+  const before = copy(plan);
+  assert.throws(() => Model.editSection(plan, 0, ' \n'), /tidak boleh kosong/);
+  assert.throws(() => Model.editSection(plan, 0, 'x'.repeat(Model.sectionLimit + 2)), /kelebihan 2 karakter/);
+  for (const index of [-1, 7, 1.5]) assert.throws(() => Model.editSection(plan, index, 'isi'), /tidak ditemukan/);
+  assert.throws(() => Model.editSection({...plan, schema: {}}, 5, 'isi'), /lewat revisi AI/);
+  assert.deepEqual(copy(plan), before);
+});
+
+test('salinan plan besar yang bisa tersimpan juga bisa dibuka lagi', () => {
+  const project = Model.fork(Model.sample());
+  // Tanda kutip memakan dua karakter di JSON, jadi bagian PRD yang sah bisa melewati batas lama 1.300.000.
+  project.plan.prd = project.plan.prd.map(() => '"'.repeat(Model.sectionLimit));
+  const text = Model.exchange(project);
+  assert.ok(text.length > 1_300_000 && text.length < Model.exchangeLimit);
+  assert.deepEqual(Model.fromExchange(text).plan.prd, project.plan.prd);
+  assert.throws(() => Model.fromExchange(' '.repeat(Model.exchangeLimit + 1)), /terlalu besar/);
 });

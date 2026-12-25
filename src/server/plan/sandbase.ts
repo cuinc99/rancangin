@@ -16,14 +16,15 @@ function parses(content: string): boolean {
   }
 }
 
-export async function runSandbase(messages: ChatMessage[], key: string, astra: boolean, containsSecret: SecretCheck): Promise<string> {
+export async function runSandbase(messages: ChatMessage[], key: string, astra: boolean, containsSecret: SecretCheck, gone?: AbortSignal): Promise<string> {
+  if (gone?.aborted) throw new PublicError(failures.cancelled);
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), callLimit);
   let raw: string;
   try {
     // Workers menolak redirect 'error' pada compatibility_date 2026-06-01. Dengan 'manual', 3xx ditolak lewat !response.ok.
     const response = await fetch('https://api.sandbase.ai/v1/chat/completions', {
-      method: 'POST', redirect: 'manual', signal: controller.signal,
+      method: 'POST', redirect: 'manual', signal: gone ? AbortSignal.any([controller.signal, gone]) : controller.signal,
       headers: {'Content-Type': 'application/json', Authorization: 'Bearer ' + key},
       body: JSON.stringify({...(astra ? {model: 'openai/gpt-6.3-astra', reasoning_effort: 'low', max_completion_tokens: 8000}
         : {model: 'deepseek/deepseek-v4.1-flash:free', max_tokens: 8000, temperature: 0.15, thinking: {type: 'disabled'}}), messages, response_format: {type: 'json_object'}})
@@ -31,6 +32,7 @@ export async function runSandbase(messages: ChatMessage[], key: string, astra: b
     if (!response.ok) throw new ([429, 502, 503].includes(response.status) ? BusyError : PublicError)('Layanan AI menolak permintaan (HTTP ' + response.status + ').');
     raw = await response.text();
   } catch (error) {
+    if (gone?.aborted) throw new PublicError(failures.cancelled);
     if (controller.signal.aborted) throw new PublicError(failures.timeout);
     throw error instanceof PublicError ? error : new PublicError(failures.unreachable);
   } finally {

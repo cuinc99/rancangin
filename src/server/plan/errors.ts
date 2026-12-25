@@ -8,6 +8,7 @@ export const failures = {
   internal: 'AI tidak dapat menyusun plan.',
   unreachable: 'Layanan AI tidak bisa dihubungi atau menolak permintaan.',
   timeout: 'Layanan AI terlalu lama merespons.',
+  cancelled: 'Permintaan dibatalkan.',
   format: 'Jawaban AI tidak sesuai format plan.',
   truncated: 'Jawaban AI terpotong karena terlalu panjang.'
 };

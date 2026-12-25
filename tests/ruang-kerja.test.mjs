@@ -96,7 +96,7 @@ function launch(options = {}) {
   const location = {origin: options.origin ?? 'https://rancangin.cuinc99.dev', hash, href: base + hash, reload() { reloaded++; }};
   const document = {body: root, getElementById: get, createElement: tag => new Node(tag), createElementNS: (_, tag) => new Node(tag)};
   runInNewContext(source, {
-    Rancang: model, RancanginSvelte: svelteStub(document), localStorage: storage, sessionStorage: session,
+    Rancang: model, makeZip: options.makeZip, RancanginSvelte: svelteStub(document), localStorage: storage, sessionStorage: session,
     fetch: (url, init) => url === '/api/providers'
       ? options.providers?.(init) ?? Promise.resolve({ok: true, json: async () => ({sandbase: false})})
       : fetch(url, init),
@@ -131,6 +131,9 @@ function launch(options = {}) {
       location.href = base + next;
       windowEvents.hashchange();
     },
+    // Peristiwa dari tab lain; browser hanya mengirimnya setelah tab itu menulis.
+    otherTab: (changed = key) => windowEvents.storage({key: changed}),
+    submit: id => get(id).events.submit({preventDefault() {}}),
     buttons: () => root.all(node => node.tag === 'button').map(node => node.text),
     type(value) {
       get('entry').value = value;
@@ -361,7 +364,7 @@ test('aksi massal dibatalkan utuh saat penyimpanan penuh atau tab lain mengubah 
     assert.equal(storage.getItem(key), before);
     assert.match(ui.get('notice').text, conflict ? /Konflik/ : /dibatalkan/);
     const columns = ui.root.all(node => node.className === 'column').map(node => node.text);
-    assert.ok(columns[3].startsWith('Gagal · 0'), 'status di layar kembali ke nilai lama');
+    assert.ok(columns[3].startsWith('Gagal 0'), 'status di layar kembali ke nilai lama');
     assert.equal(item.plan.tasks.some(t => t.status === 3), false);
   }
 });
@@ -448,9 +451,9 @@ test('revisi offline menampilkan perbandingan dan progres berisiko; Esc, tombol 
     ui.send(feedback);
     assert.equal(ui.get('dialog').open, true);
     const text = ui.get('dialog-body').text;
-    assert.match(text, /4 → 3 · 0 ditambah, 1 dihapus/);
-    assert.match(text, /Fitur dihapus · 1/);
-    assert.match(text, /Task ditambah · 1/);
+    assert.match(text, /4 → 3: 0 ditambah, 1 dihapus/);
+    assert.match(text, /Fitur dihapus \(1\)/);
+    assert.match(text, /Task ditambah \(1\)/);
     assert.match(text, /Teks baru.*Kriteria penerimaan revisi/s);
     const risk = ui.get('review-risk').text;
     assert.match(risk, /2 progres task akan hilang/);
@@ -538,8 +541,8 @@ test('revisi AI membandingkan progres terbaru, dapat dibatalkan, dan disetujui h
     assert.equal(storage.getItem(key), before);
     const text = ui.get('dialog-body').text;
     assert.match(text, /Semua progres pada 1 task tetap terbawa/);
-    assert.match(text, /Layar ditambah · 1Pusat pengingat/);
-    assert.match(text, /Layar dihapus · 1/);
+    assert.match(text, /Layar ditambah \(1\)Pusat pengingat/);
+    assert.match(text, /Layar dihapus \(1\)/);
     if (!accept) {
       ui.get('dialog').close();
       assert.equal(storage.getItem(key), before);
@@ -991,7 +994,7 @@ test('status satu task kembali ke nilai awal di model, kartu, dan dialog saat ga
     assert.equal(Number(control.value), initial, name);
     assert.equal(Number(ui.get('task-' + task.id).value), initial, name);
     const columns = ui.root.all(node => node.className === 'column').map(node => node.text);
-    assert.ok(columns[2].startsWith('Selesai · 0'), name);
+    assert.ok(columns[2].startsWith('Selesai 0'), name);
     assert.match(ui.get('notice').text, conflict ? /Konflik/ : /dikembalikan/);
     ui.get('dialog').close();
     ui.send('tambah fitur: Pengingat');
@@ -1160,7 +1163,7 @@ test('status yang dibatalkan tidak ikut dititipkan ke sesi atau tersimpan setela
     assert.match(ui.get('notice').text, conflict ? /Konflik/ : /dikembalikan|dibatalkan/, name);
     ui.tab(0);
     ui.tab(3);
-    assert.ok(doneColumn(ui).startsWith('Selesai · 0'), name);
+    assert.ok(doneColumn(ui).startsWith('Selesai 0'), name);
 
     storage.full = session.full = false;
     const reloaded = launch({storage, session});
@@ -1168,7 +1171,7 @@ test('status yang dibatalkan tidak ikut dititipkan ke sesi atau tersimpan setela
     assert.deepEqual(restored().plan, plan, name);
     assert.deepEqual(unsavedItems(session), []);
     reloaded.tab(3);
-    assert.ok(doneColumn(reloaded).startsWith('Selesai · 0'), name);
+    assert.ok(doneColumn(reloaded).startsWith('Selesai 0'), name);
     change(reloaded, plan.tasks[0].id);
     assert.equal(doneCount(restored()), path === 'massal' ? plan.tasks.length : 1, name);
   }
@@ -1191,7 +1194,7 @@ test('urungkan massal yang gagal disimpan tidak mengubah sesi, penyimpanan, atau
     assert.equal(session.getItem('rancang.unsaved.v1'), snapshot);
     ui.tab(0);
     ui.tab(3);
-    assert.ok(doneColumn(ui).startsWith('Selesai · ' + total));
+    assert.ok(doneColumn(ui).startsWith('Selesai ' + total));
     storage.full = session.full = false;
     launch({storage, session});
     assert.equal(doneCount(saved(storage).projects[0]), total);
@@ -1318,7 +1321,7 @@ test('plan tersimpan juga memperingatkan saat sesi gagal tanpa menghapus draf pl
   assert.match(ui.get('draft-warning').text, /^Draf terbaru di /);
   assert.ok(ui.get('draft-warning').text.includes(item.title));
   assert.equal(ui.get('copy-draft').hidden, true);
-  show('Contoh · Dashboard Toko');
+  show('Contoh: Dashboard Toko');
   assert.equal(ui.leave(), true, 'contoh baca saja tetap menahan penutupan tab');
 
   show(item.title);
@@ -1359,8 +1362,7 @@ test('prioritas dari detail task tampil di kanban dan daftar, dapat disaring dan
   for (const view of ['Kanban', 'Daftar']) {
     reloaded.click(view, reloaded.get('view'));
     const badges = priorityBadges(reloaded);
-    assert.equal(badges.length, item.plan.tasks.length);
-    assert.deepEqual(['Utama', 'Rendah'].map(name => badges.filter(text => text === 'Prioritas ' + name).length), [1, 1], view);
+    assert.deepEqual([...badges].sort(), ['Prioritas Rendah', 'Prioritas Utama'], view + ': prioritas Normal tidak ditulis di kartu');
   }
   choose(reloaded, 'task-order', '1');
   assert.equal(cardTitles(reloaded)[0], third.title);
@@ -1423,7 +1425,8 @@ test('contoh baca saja menampilkan prioritas tanpa kontrol perubahan', () => {
   const storage = memory();
   const ui = launch({storage, hash: '#contoh'});
   ui.tab(3);
-  assert.equal(priorityBadges(ui).length, 65);
+  assert.equal(cardTitles(ui).length, 65);
+  assert.equal(priorityBadges(ui).length, 0);
   ui.get('open-' + Model.sample().plan.tasks[0].id).events.click({});
   assert.match(ui.get('dialog-body').text, /PrioritasNormal/);
   assert.equal(priorityControl(ui), undefined);
@@ -1483,7 +1486,7 @@ test('tahap produk membuka PRD, desain, dan semua task; fase task tetap menyarin
     ui.tab(from);
     assert.match(ui.get('stage-prd').text, /Selesai/);
     assert.match(ui.get('stage-desain').text, /Opsional/);
-    assert.ok(ui.get('stage-task').text.includes('Berjalan · 1/' + total));
+    assert.match(ui.get('stage-task').text, new RegExp('Berjalan1/' + total));
   }
   ui.get('phase-1').events.click({});
   ui.click('Lihat task fase');
@@ -1494,7 +1497,7 @@ test('kanvas desain memuat semua mockup dengan zoom, dan tampilan kartu tetap ad
   const ui = launch({hash: '#template=sekolah'});
   const {plan} = Model.template('sekolah');
   ui.tab(4);
-  assert.equal(ui.get('view').all(node => node.className === 'card').length, plan.pages.length);
+  assert.equal(ui.get('view').all(node => node.className === 'page-sheet').length, plan.pages.length);
   ui.get('design-kanvas').events.click({});
   const tiles = ui.get('design-viewport').all(node => node.className === 'mock-tile');
   assert.deepEqual(tiles.map(node => node.attrs['aria-label']), plan.pages.map(page => 'Buka mockup ' + page));
@@ -1538,8 +1541,7 @@ test('ubah manual prioritas bolak-balik di detail task tidak diurungkan oleh uru
   check(saved(storage).projects[0].plan.tasks);
   const reloaded = launch({storage});
   reloaded.tab(3);
-  assert.equal(priorityBadges(reloaded).filter(text => text === 'Prioritas Utama').length, 1);
-  assert.equal(priorityBadges(reloaded).filter(text => text === 'Prioritas Normal').length, 35);
+  assert.deepEqual(priorityBadges(reloaded), ['Prioritas Utama']);
   check(saved(storage).projects[0].plan.tasks);
 });
 
@@ -1578,7 +1580,7 @@ test('ubah manual status bolak-balik di kartu dan detail tidak diurungkan oleh u
     assert.equal(tasks.filter(t => t.status === 0).length, 35, String(inDialog));
     const reloaded = launch({storage});
     reloaded.tab(3);
-    assert.ok(doneColumn(reloaded).startsWith('Selesai · 1'), String(inDialog));
+    assert.ok(doneColumn(reloaded).startsWith('Selesai 1'), String(inDialog));
   }
 });
 
@@ -1818,7 +1820,7 @@ test('SandBase muncul setelah deteksi tanpa mengganti draf, lalu membuat dan mer
   assert.equal(select.getAttribute('aria-describedby'), null);
   select.events.change({target: {value: 'sandbase'}});
   assert.equal(select.getAttribute('aria-describedby'), 'generator-note');
-  assert.match(ui.get('generator-note').text, /SandBase · DeepSeek V4.1 Flash/);
+  assert.match(ui.get('generator-note').text, /SandBase, model DeepSeek V4.1 Flash/);
   assert.match(ui.get('generator-note').text, /SandBase.*Hindari data sensitif.*Tanpa batas harian, dengan jeda 8 detik antar permintaan yang berlaku bersama/);
   assert.doesNotMatch(ui.get('generator-note').text, /kuota|per hari|WITA/i);
   ui.send(entry.value);
@@ -2193,7 +2195,7 @@ test('revisi Astra yang gagal disimpan sesudah respons dapat diunduh dan dibuka 
 
     const reader = launch({storage: memory()});
     await reader.get('import').events.change({target: {files: [{size: ui.files[0].length, text: async () => ui.files[0]}], value: ''}});
-    assert.match(reader.get('mode').text, /Baca saja · Hasil: GPT-6.3 Astra/);
+    assert.match(reader.get('mode').text, /Baca saja\. Hasil: GPT-6.3 Astra/);
   }
 });
 
@@ -2314,7 +2316,7 @@ test('plan rinci dari Worker tampil di semua tab, dan revisi AI membawa progres 
   ui.tab(1);
   const tables = ui.get('schema').all(node => node.tag === 'table');
   assert.equal(tables.length, 2);
-  assert.deepEqual(tables[1].all(node => node.tag === 'td').slice(3, 6).map(node => node.text), ['uuid', 'FK · wajib', 'pengguna.id']);
+  assert.deepEqual(tables[1].all(node => node.tag === 'td').slice(3, 6).map(node => node.text), ['uuid', 'FK, wajib', 'pengguna.id']);
   assert.match(ui.get('schema').text, /tagihan\.statusterbit → lunas · oleh Bendahara · syarat: Setoran cocok/);
   assert.equal(ui.get('diagram-skema').all(node => node.attrs.class === 'arrow').length, 1);
   ui.root.all(node => node.attrs['aria-label'] === 'Salin bagian Skema data')[0].events.click({});
@@ -2451,4 +2453,385 @@ test('pilihan AI tersedia di alamat publik dan tidak di origin lain', () => {
   for (const [origin, available] of [['https://rancangin.cuinc99.dev', true], ['http://rancangin.cuinc99.dev', false], ['https://example.test', false], ['null', false]]) {
     assert.equal(Boolean(chatAt(4, {origin}).get('generator')), available, origin);
   }
+});
+
+const submitTask = (ui, values) => {
+  for (const [id, value] of Object.entries(values)) {
+    ui.get(id).value = value;
+    ui.get(id).events.change?.({target: ui.get(id)});
+  }
+  ui.submit('task-form');
+};
+
+test('task bisa ditambah, diubah, dan dihapus dari papan', () => {
+  const {item, storage} = workspace();
+  const ui = launch({storage});
+  const plan = () => saved(storage).projects[0].plan;
+  const count = item.plan.tasks.length;
+  const [, feature] = item.plan.features;
+  ui.tab(3);
+  ui.get('add-task').events.click({});
+  assert.equal(ui.get('dialog-title').text, 'Tambah task');
+
+  // Galat tampil di formulir, isian tetap, dan tidak ada yang tersimpan.
+  const writes = storage.writes;
+  submitTask(ui, {'task-title': '   '});
+  assert.equal(ui.get('task-error').text, 'Judul task belum diisi.');
+  assert.equal(ui.get('dialog').open, true);
+  assert.equal(storage.writes, writes);
+
+  submitTask(ui, {'task-title': '  Kirim\n pengingat  ', 'task-feature': feature.id, 'task-phase': '1', 'task-priority': '2'});
+  assert.equal(ui.get('dialog').open, false);
+  assert.equal(plan().tasks.length, count + 1);
+  const added = plan().tasks.at(-1);
+  assert.deepEqual([added.title, added.feature, added.phase, added.status, Model.priorityOf(added), added.subfeature],
+    ['Kirim pengingat', feature.id, 1, 0, 2, undefined]);
+  assert.match(ui.get('notice').text, /Task ditambahkan ke/);
+  assert.ok(ui.get('open-' + added.id).focused, 'fokus pindah ke task baru');
+
+  ui.get('open-' + added.id).events.click({});
+  ui.get('edit-task').events.click({});
+  assert.equal(ui.get('task-title').value, 'Kirim pengingat');
+  submitTask(ui, {'task-title': 'Kirim pengingat pagi'});
+  assert.equal(plan().tasks.at(-1).title, 'Kirim pengingat pagi');
+  assert.equal(plan().tasks.at(-1).id, added.id);
+
+  ui.get('open-' + added.id).events.click({});
+  ui.click('Hapus task', ui.get('dialog'));
+  assert.equal(ui.get('dialog-title').text, 'Hapus task ini?');
+  assert.equal(plan().tasks.length, count + 1, 'belum terhapus sebelum dikonfirmasi');
+  ui.get('remove-cancel').events.click({});
+  assert.equal(ui.get('dialog-title').text, 'Detail task');
+  ui.click('Hapus task', ui.get('dialog'));
+  ui.get('remove-task').events.click({});
+  assert.deepEqual(plan(), Model.cleanPlan(item.plan));
+  assert.equal(ui.get('open-' + added.id), null);
+  assert.ok(Model.validProject(saved(storage).projects[0]));
+});
+
+test('task baru mengikuti filter aktif, dan filter dilepas bila task jadi tidak terlihat', () => {
+  const {item, storage} = workspace();
+  const ui = launch({storage});
+  const [first, second] = item.plan.features;
+  ui.tab(3);
+  ui.get('phase-filter').events.change({target: {value: '1'}});
+  ui.get('feature-filter').events.change({target: {value: second.id}});
+  ui.get('add-task').events.click({});
+  assert.deepEqual([ui.get('task-feature').value, ui.get('task-phase').value], [second.id, '1']);
+  submitTask(ui, {'task-title': 'Task sesuai filter'});
+  assert.equal(ui.get('feature-filter').value, second.id);
+  ui.get('add-task').events.click({});
+  submitTask(ui, {'task-title': 'Task fitur lain', 'task-feature': first.id});
+  assert.equal(ui.get('feature-filter').value, '');
+  assert.ok(ui.get('open-' + saved(storage).projects[0].plan.tasks.at(-1).id));
+});
+
+test('perubahan task dan PRD yang gagal disimpan tidak mengubah plan dan tidak menutup formulir', () => {
+  const {item, storage} = workspace();
+  const ui = launch({storage});
+  ui.tab(3);
+  storage.full = true;
+  ui.get('add-task').events.click({});
+  submitTask(ui, {'task-title': 'Tidak muat'});
+  assert.match(ui.get('task-error').text, /penyimpanan lokal/);
+  assert.equal(ui.get('task-title').value, 'Tidak muat');
+  assert.equal(ui.get('dialog').open, true);
+  ui.get('dialog').close();
+  assert.doesNotMatch(ui.get('view').text, /Tidak muat/);
+  ui.tab(1);
+  ui.get('edit-prd-0').events.click({});
+  ui.get('prd-text').value = 'Ringkasan baru';
+  ui.submit('prd-form');
+  assert.match(ui.get('prd-error').text, /penyimpanan lokal/);
+  assert.deepEqual(saved(storage).projects[0].plan, item.plan);
+  storage.full = false;
+  ui.submit('prd-form');
+  assert.equal(ui.get('dialog').open, false);
+  assert.equal(saved(storage).projects[0].plan.prd[0], 'Ringkasan baru');
+  assert.match(ui.get('view').text, /Ringkasan baru/);
+});
+
+test('salinan baca saja tidak menawarkan ubah, tambah, atau hapus', () => {
+  const ui = launch({hash: '#contoh'});
+  ui.tab(1);
+  assert.equal(ui.get('edit-prd-0'), null);
+  ui.tab(3);
+  assert.equal(ui.get('add-task'), null);
+  ui.get('open-' + Model.sample().plan.tasks[0].id).events.click({});
+  assert.equal(ui.get('edit-task'), null);
+  assert.ok(!ui.buttons().includes('Hapus task'));
+});
+
+test('tampilan daftar mengelompokkan task per fitur sampai urutannya diubah', () => {
+  const {item, storage} = workspace();
+  const ui = launch({storage});
+  ui.tab(3);
+  ui.click('Daftar', ui.get('view'));
+  const groups = () => ui.get('view').all(node => node.className === 'task-group');
+  assert.equal(groups().length, item.plan.features.length);
+  item.plan.features.forEach((feature, index) => {
+    assert.ok(groups()[index].text.includes(feature.name), feature.name);
+    assert.equal(groups()[index].all(node => /^task( |$)/.test(node.className)).length, item.plan.tasks.filter(task => task.feature === feature.id).length);
+  });
+  ui.get('task-order').events.change({target: {value: '1'}});
+  assert.equal(groups().length, 0);
+  assert.equal(ui.get('view').all(node => /^task( |$)/.test(node.className)).length, item.plan.tasks.length);
+});
+
+test('kotak centang di kepala kolom memilih semua task kolom itu dan mengikuti pilihan per kartu', () => {
+  const {item, storage} = workspace();
+  const ui = launch({storage});
+  ui.tab(3);
+  const {tasks} = item.plan;
+  assert.equal(ui.get('pick-column-1'), null, 'kolom kosong tidak punya kotak centang');
+  const column = ui.get('pick-column-0');
+  assert.equal(column.checked, false);
+  ui.get('choose-' + tasks[0].id).events.change({target: {checked: true}});
+  assert.deepEqual([ui.get('pick-column-0').checked, ui.get('pick-column-0').indeterminate], [false, true]);
+  ui.get('pick-column-0').events.change({target: {checked: true}});
+  assert.deepEqual([ui.get('pick-column-0').checked, ui.get('pick-column-0').indeterminate], [true, false]);
+  assert.ok(ui.get('view').text.includes(tasks.length + ' dipilih'), ui.get('view').text.slice(0, 300));
+  ui.get('pick-column-0').events.change({target: {checked: false}});
+  assert.equal(ui.get('choose-' + tasks[0].id).checked, false);
+  assert.deepEqual(saved(storage).projects[0].plan, item.plan, 'memilih saja tidak mengubah plan');
+});
+
+test('kemajuan mengikuti filter, dan Hapus filter hanya muncul saat ada yang disaring', () => {
+  const {item, storage} = workspace();
+  item.plan.tasks[0].status = 2;
+  storage.setItem(key, JSON.stringify({projects: [item], activeId: item.id}));
+  const ui = launch({storage});
+  ui.tab(3);
+  const {tasks} = item.plan;
+  assert.equal(ui.get('clear-filters').hidden, true);
+  assert.ok(ui.get('view').text.includes('1 dari ' + tasks.length + ' task selesai'));
+  ui.get('feature-filter').events.change({target: {value: tasks[0].feature}});
+  const own = tasks.filter(task => task.feature === tasks[0].feature).length;
+  assert.ok(ui.get('view').text.includes('1 dari ' + own + ' task yang cocok selesai'));
+  assert.equal(ui.get('clear-filters').hidden, false);
+  ui.get('clear-filters').events.click({});
+  assert.equal(ui.get('clear-filters').hidden, true);
+  assert.ok(ui.get('view').text.includes('1 dari ' + tasks.length + ' task selesai'));
+});
+
+test('plan bisa dihapus dan digandakan dari Plan saya tanpa menyentuh plan lain', () => {
+  const [a, b] = ['sekolah', 'kopi'].map(slug => Model.fork(Model.template(slug)));
+  const storage = memory(JSON.stringify({projects: [a, b], activeId: a.id, titipan: 1}));
+  const ui = launch({storage});
+  ui.get('library').events.click();
+  storage.full = true;
+  ui.click('Buang: ' + a.title);
+  assert.match(ui.get('remove-reason').text, /belum terhapus/);
+  assert.equal(saved(storage).projects.length, 2);
+  storage.full = false;
+  ui.click('Buang: ' + a.title);
+  assert.deepEqual(saved(storage).projects.map(item => item.id), [b.id]);
+  assert.equal(saved(storage).activeId, b.id);
+  assert.equal(ui.get('current').text, b.title);
+  assert.equal(ui.get('dialog').open, true, 'dialog tetap terbuka untuk menghapus lagi');
+  ui.click('Gandakan: ' + b.title);
+  const [kept, copied] = saved(storage).projects;
+  assert.notEqual(copied.id, kept.id);
+  assert.deepEqual(copied.plan.prd, kept.plan.prd);
+  for (const item of saved(storage).projects) {
+    ui.get('library').events.click();
+    ui.click('Buang: ' + item.title);
+  }
+  assert.deepEqual(saved(storage).projects, []);
+  assert.match(ui.get('mode').text, /Baca saja/, 'kembali ke contoh saat semua plan terhapus');
+  assert.match(launch({storage}).get('mode').text, /Baca saja/);
+});
+
+test('plan dengan AI yang masih berjalan tidak bisa dihapus', async () => {
+  const ui = chatAt(4, {fetch: () => new Promise(() => {})});
+  choose(ui, 'generator', 'ai');
+  ui.send('');
+  await settle();
+  ui.get('library').events.click();
+  ui.click('Buang: ');
+  assert.match(ui.get('remove-reason').text, /AI masih menyusun/);
+});
+
+test('cadangan berisi satu berkas per plan yang bisa dibuka lagi', () => {
+  const plans = ['sekolah', 'sekolah', 'kopi'].map(slug => Model.fork(Model.template(slug)));
+  plans[1].title = plans[0].title;
+  const storage = memory(JSON.stringify({projects: [...plans, Model.fresh()], activeId: plans[0].id}));
+  const bundles = [];
+  const ui = launch({storage, makeZip: files => { bundles.push(files); return new Uint8Array(1); }});
+  ui.get('library').events.click();
+  ui.click('Cadangkan semua');
+  const names = Object.keys(bundles[0]);
+  assert.equal(names.length, 3, 'percakapan tanpa plan tidak ikut');
+  assert.equal(new Set(names).size, 3);
+  names.forEach((name, index) => {
+    assert.match(name, /^[a-z0-9-]+\.json$/);
+    assert.deepEqual(Model.fromExchange(bundles[0][name]).plan, Model.cleanPlan(plans[index].plan));
+  });
+  assert.match(ui.get('notice').text, /3 plan dicadangkan/);
+});
+
+test('perubahan dari tab lain dimuat bila tab ini diam, dan ditunda selama dialog terbuka', () => {
+  const {item, storage} = workspace();
+  const ui = launch({storage});
+  const other = launch({storage});
+  const rename = title => {
+    other.get('library').events.click();
+    other.root.all(node => node.tag === 'form' && !node.attrs.id && node.all(child => child.tag === 'input').length)[0].children[0].value = title;
+    other.root.all(node => node.tag === 'form' && !node.attrs.id && node.all(child => child.tag === 'input').length)[0].events.submit({preventDefault() {}});
+    other.get('dialog').close();
+  };
+  rename('Nama dari tab lain');
+  ui.otherTab('kunci.lain');
+  assert.equal(ui.get('current').text, item.title);
+  ui.otherTab();
+  assert.equal(ui.get('current').text, 'Nama dari tab lain');
+
+  // Tanpa penyegaran, penyimpanan berikutnya dianggap konflik.
+  ui.tab(3);
+  const [task] = item.plan.tasks;
+  ui.get('task-' + task.id).events.change({target: {value: '2'}});
+  assert.equal(saved(storage).projects[0].plan.tasks[0].status, 2);
+  assert.equal(saved(storage).projects[0].title, 'Nama dari tab lain');
+
+  other.otherTab();
+  ui.get('open-' + task.id).events.click({});
+  rename('Nama kedua');
+  ui.otherTab();
+  assert.equal(ui.get('current').text, 'Nama dari tab lain', 'ditunda selama dialog terbuka');
+  ui.get('dialog').close();
+  assert.equal(ui.get('current').text, 'Nama kedua');
+});
+
+test('plan terbuka yang dihapus tab lain diganti plan lain, dan data rusak tidak mengosongkan layar', () => {
+  const [a, b] = ['sekolah', 'kopi'].map(slug => Model.fork(Model.template(slug)));
+  const storage = memory(JSON.stringify({projects: [a, b], activeId: a.id}));
+  const ui = launch({storage});
+  storage.setItem(key, JSON.stringify({projects: [b], activeId: b.id}));
+  ui.otherTab();
+  assert.equal(ui.get('current').text, b.title);
+  storage.setItem(key, '{rusak');
+  ui.otherTab();
+  assert.equal(ui.get('current').text, b.title);
+  assert.match(ui.get('notice').text, /tidak dapat dibaca/);
+  ui.tab(3);
+  ui.get('task-' + b.plan.tasks[0].id).events.change({target: {value: '2'}});
+  assert.equal(storage.getItem(key), '{rusak', 'data yang tidak terbaca tidak ditimpa');
+});
+
+test('berkas salinan bisa disimpan ke Plan saya dengan judul aslinya', async () => {
+  const storage = memory();
+  const ui = launch({storage});
+  const source = Model.fork(Model.template('kopi'));
+  source.title = 'Kedai Pagi';
+  const text = Model.exchange(source);
+  await ui.get('import').events.change({target: {files: [{size: text.length, text: async () => text}], value: 'x'}});
+  assert.match(ui.get('mode').text, /Baca saja/);
+  assert.equal(storage.writes, 0);
+  ui.click('Simpan ke Plan saya');
+  const [item] = saved(storage).projects;
+  assert.equal(item.title, 'Kedai Pagi');
+  assert.deepEqual(item.plan, Model.fromExchange(text).plan);
+  assert.ok(ui.get('entry'), 'langsung bisa direvisi');
+});
+
+test('tautan plan terbuka walau sudah didekode aplikasi lain dan isinya memuat tanda persen', () => {
+  const source = Model.fork(Model.template('kopi'));
+  source.plan.prd[1] = 'Diskon 50% dan 100%25 tercatat';
+  const text = Model.exchange(source);
+  for (const hash of ['#plan=' + encodeURIComponent(text), '#plan=' + text]) {
+    const ui = launch({hash});
+    ui.tab(1);
+    assert.equal(ui.get('current').text, source.title);
+    assert.ok(ui.get('view').text.includes(source.plan.prd[1]));
+  }
+});
+
+test('teks yang mirip kode persen di tautan plan tidak ikut didekode', () => {
+  // Browser menyandikan ulang karakter ini di bagian # alamat, tetapi tidak menyentuh tanda persen.
+  const browser = text => text.replace(/[ "<>`]|[^\x00-\x7f]+/g, encodeURIComponent);
+  for (const words of ['path a%2Fb', 'kode a%2fb dan %7Bx%7D', 'Diskon 50% dan naik', 'Rapat “café” 100% <b>jadi</b>']) {
+    const source = Model.fork(Model.template('kopi'));
+    source.plan.prd[1] = words;
+    const text = Model.exchange(source);
+    for (const hash of [encodeURIComponent(text), text, browser(text)]) {
+      const ui = launch({hash: '#plan=' + hash});
+      ui.tab(1);
+      assert.equal(ui.get('current').text, source.title, words);
+      assert.ok(ui.get('view').text.includes(words), words + ' dari ' + hash.slice(0, 12));
+    }
+  }
+});
+
+test('plan yang terlalu besar untuk tautan tetap bisa dibagikan sebagai berkas', () => {
+  const {item, storage} = workspace();
+  for (let index = 0; index < item.plan.prd.length; index++) if (index !== 5 || !item.plan.schema) item.plan.prd[index] = 'é'.repeat(90_000);
+  storage.setItem(key, JSON.stringify({projects: [item], activeId: item.id}));
+  const ui = launch({storage});
+  ui.get('share').events.click();
+  assert.ok(!ui.buttons().some(label => label.startsWith('Salin tautan')));
+  assert.match(ui.get('dialog').text, /terlalu besar untuk tautan/);
+  ui.click('Unduh berkas salinan');
+  assert.deepEqual(Model.fromExchange(ui.files[0]).plan, Model.cleanPlan(item.plan));
+});
+
+test('permintaan AI bisa dibatalkan tanpa kehilangan masukan', async () => {
+  let signal;
+  const {item, storage} = workspace();
+  const ui = launch({storage, fetch: (_, options) => new Promise((_, reject) => {
+    signal = options.signal;
+    signal.addEventListener('abort', () => reject(signal.reason));
+  })});
+  choose(ui, 'generator', 'ai');
+  ui.send('Tambahkan laporan');
+  await settle();
+  assert.equal(signal.aborted, false);
+  ui.get('cancel-ai').events.click({});
+  await settle();
+  assert.equal(signal.aborted, true);
+  assert.match(ui.get('composer').text + ui.get('messages').text, /Penyusunan dibatalkan\./);
+  assert.equal(ui.get('cancel-ai'), null);
+  assert.equal(ui.get('entry').value, 'Tambahkan laporan');
+  assert.deepEqual(saved(storage).projects[0].plan, Model.cleanPlan(item.plan));
+});
+
+test('AI yang sedang berjalan tetap bisa menyimpan hasilnya setelah tab lain mengubah workspace', async () => {
+  const [a, b] = ['sekolah', 'kopi'].map(slug => Model.fork(Model.template(slug)));
+  const storage = memory(JSON.stringify({projects: [a, b], activeId: a.id}));
+  let finish;
+  const ui = launch({storage, fetch: () => new Promise(resolve => { finish = resolve; })});
+  const other = launch({storage});
+  choose(ui, 'generator', 'ai');
+  ui.send('Tambah laporan');
+  await settle();
+  other.tab(3);
+  const [task] = a.plan.tasks;
+  other.get('task-' + task.id).events.change({target: {value: '2'}});
+  ui.otherTab();
+  assert.ok(ui.get('cancel-ai'), 'penyusunan tetap berjalan');
+  const revised = Model.cleanPlan({...a.plan, source: 'ai', version: a.plan.version + 1, summary: 'Ringkasan dari AI.'});
+  finish({ok: true, json: async () => revised});
+  await settle();
+  ui.get('review-apply').events.click({});
+  const {projects} = saved(storage);
+  assert.equal(projects.length, 3);
+  assert.equal(projects[0].plan.tasks[0].status, 2, 'perubahan tab lain tidak tertimpa');
+  assert.equal(projects[2].plan.summary, 'Ringkasan dari AI.');
+  assert.equal(projects[2].plan.tasks[0].status, 2, 'progres terbaru ikut ke salinan revisi');
+});
+
+test('plan yang dihapus tab lain saat AI menyusunnya ditahan sebagai konflik, bukan ditulis ulang diam-diam', async () => {
+  const {item, storage} = workspace();
+  let finish;
+  const ui = launch({storage, fetch: () => new Promise(resolve => { finish = resolve; })});
+  choose(ui, 'generator', 'ai');
+  ui.send('Tambah laporan');
+  await settle();
+  storage.setItem(key, JSON.stringify({projects: [], activeId: ''}));
+  ui.otherTab();
+  assert.equal(ui.get('current').text, item.title);
+  finish({ok: true, json: async () => Model.cleanPlan({...item.plan, source: 'ai'})});
+  await settle();
+  ui.get('review-apply').events.click({});
+  assert.match(ui.get('dialog').text, /Revisi belum disimpan karena workspace berubah di tab lain/);
+  assert.deepEqual(saved(storage).projects, []);
 });

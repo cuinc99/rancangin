@@ -25,6 +25,15 @@ export interface TaskFilter {
 /** ID task dan nilai lamanya, untuk pembatalan. */
 export type Change = [id: string, before: number];
 
+/** Isian formulir task. subfeature kosong berarti langsung di bawah fitur. */
+export interface TaskInput {
+  title: string;
+  feature: string;
+  subfeature?: string;
+  phase: number;
+  priority: number;
+}
+
 export type NodeType = 'root' | 'feature' | 'group';
 
 export interface DiagramNode {
@@ -343,13 +352,15 @@ function fork<T extends Project>(project: T): T {
   return copy;
 }
 
+// Setara kuota localStorage pada umumnya, jadi plan apa pun yang bisa tersimpan juga bisa dibuka lagi dari berkasnya.
+const exchangeLimit = 5_200_000;
 function exchange(project: Project): string {
   if (!validProject(project) || !project.plan) throw new Error('Plan belum siap dibagikan.');
   return JSON.stringify({format: 'rancang-1', title: project.title, plan: cleanPlan(project.plan)});
 }
 
 function fromExchange(raw: string): ReadyProject {
-  if (raw.length > 1300000) throw new Error('Berkas plan terlalu besar.');
+  if (raw.length > exchangeLimit) throw new Error('Berkas plan terlalu besar.');
   const data = JSON.parse(raw);
   if (data?.format !== 'rancang-1' || !isText(data.title, 100)) throw new Error('Format salinan tidak dikenal.');
   const plan = cleanPlan(data.plan);
@@ -548,6 +559,54 @@ function setStatuses(plan: Plan, ids: Iterable<string>, status: number): Change[
   });
 }
 
+
+const titleLimit = 300;
+// Pesan galat dari sini ditampilkan apa adanya di formulir.
+function taskWriter(plan: Plan, {title, feature, subfeature, phase, priority}: TaskInput) {
+  const name = title.replace(/\s+/g, ' ').trim();
+  if (!name) throw new Error('Judul task belum diisi.');
+  if (name.length > titleLimit) throw new Error('Judul task kelebihan ' + (name.length - titleLimit) + ' karakter dari batas ' + titleLimit + '.');
+  const owner = plan.features.find(f => f.id === feature);
+  if (!owner) throw new Error('Fitur task tidak ditemukan.');
+  if (!Number.isInteger(phase) || phase < 0 || phase >= phases.length) throw new Error('Fase task tidak valid.');
+  const member = owner.subfeatures?.some(item => item.id === subfeature) ? subfeature : undefined;
+  return (task: Task) => {
+    setPriority(task, priority);
+    Object.assign(task, {title: name, feature, phase});
+    if (member == null) delete task.subfeature;
+    else task.subfeature = member;
+  };
+}
+function addTask(plan: Plan, input: TaskInput): Task {
+  if (plan.tasks.length >= maxTasks) throw new Error('Plan ini sudah berisi ' + maxTasks + ' task, batas terbanyaknya.');
+  const task: Task = {id: id(), title: '', feature: input.feature, phase: input.phase, status: 0};
+  taskWriter(plan, input)(task);
+  plan.tasks.push(task);
+  return task;
+}
+function editTask(plan: Plan, taskId: string, input: TaskInput): Task {
+  const task = plan.tasks.find(t => t.id === taskId);
+  if (!task) throw new Error('Task tidak ditemukan.');
+  taskWriter(plan, input)(task);
+  return task;
+}
+function removeTask(plan: Plan, taskId: string): void {
+  if (!plan.tasks.some(t => t.id === taskId)) throw new Error('Task tidak ditemukan.');
+  // Plan tanpa task tidak lolos validPlan, jadi task terakhir dipertahankan.
+  if (plan.tasks.length === 1) throw new Error('Plan perlu minimal satu task. Ubah task ini, atau tambah task lain dulu.');
+  plan.tasks = plan.tasks.filter(t => t.id !== taskId);
+}
+
+/** Mengganti isi satu bagian PRD. Skema data terstruktur hanya berubah lewat revisi. */
+function editSection(plan: Plan, index: number, text: string): void {
+  const value = text.replace(/\r\n?/g, '\n').trim();
+  if (index === 5 && plan.schema) throw new Error('Skema data terstruktur hanya bisa diubah lewat revisi AI.');
+  if (!Number.isInteger(index) || index < 0 || index >= sections.length) throw new Error('Bagian PRD tidak ditemukan.');
+  if (!value) throw new Error('Isi bagian PRD tidak boleh kosong.');
+  if (value.length > sectionLimit) throw new Error('Isi bagian kelebihan ' + (value.length - sectionLimit) + ' karakter dari batas ' + sectionLimit + '.');
+  plan.prd[index] = value;
+}
+
 function nextTask(plan: Plan): Task | null {
   return phases.map((_, phase) => plan.tasks.find(t => t.phase === phase && t.status !== DONE)).find(Boolean) || null;
 }
@@ -688,7 +747,7 @@ function productStages(plan: Plan) {
     {key: 'prd', name: 'Perencanaan', label: 'Selesai', note: 'PRD versi ' + plan.version},
     {key: 'desain', name: 'Prototipe', label: 'Opsional', note: plan.pages.length + ' mockup'},
     {key: 'task', name: 'Implementasi', label: work.label, note: work.done + '/' + work.total + ' task selesai' +
-      (work.failed ? ' · ' + work.failed + ' gagal' : '')}
+      (work.failed ? ', ' + work.failed + ' gagal' : '')}
   ];
 }
 
@@ -1038,7 +1097,17 @@ function bundleFiles(plan: Plan): Record<string, string> {
       phase: phases[t.phase], status: statuses[t.status],
       // Tanpa kunci berarti Normal, sama seperti ekspor lama.
       ...(priorityOf(t) === NORMAL ? {} : {priority: priorities[priorityOf(t)]})}))}, null, 2) + '\n';
-  return {...exportFiles(plan), 'DESIGN.md': design, 'roadmap.md': roadmap, 'tasks.json': tasks};
+  // Satu berkas per fitur, supaya agen coding cukup diberi bagian yang sedang dikerjakan.
+  const perFeature = Object.fromEntries(plan.features.map((f, index) => {
+    const slug = f.name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '') || 'fitur';
+    const sections = groups(plan, f.id).map(group => '## ' + line(group.name) + (group.description ? '\n\n' + line(group.description) : '') +
+      (group.tasks.length ? '\n\n' + group.tasks.map(t => '- [' + (t.status === DONE ? 'x' : ' ') + '] ' + line(t.title) + ' (' + phases[t.phase] +
+        (priorityOf(t) === NORMAL ? '' : ', prioritas ' + priorities[priorityOf(t)]) + ', ' + statuses[t.status] + ')').join('\n') : ''));
+    const used = [...new Set(plan.tasks.filter(t => t.feature === f.id).map(t => t.phase))].sort();
+    return ['fitur/' + String(index + 1).padStart(2, '0') + '-' + slug + '.md', '# ' + line(f.name) + '\n\n' + line(f.description) + '\n\n' + sections.join('\n\n') +
+      (used.length ? '\n\n## Kriteria selesai\n\n' + used.flatMap(phase => criteria({phase}).map(item => '- ' + phases[phase] + ': ' + item)).join('\n') : '') + '\n'];
+  }));
+  return {...exportFiles(plan), ...perFeature, 'DESIGN.md': design, 'roadmap.md': roadmap, 'tasks.json': tasks};
 }
 
 const Model = {
@@ -1048,7 +1117,7 @@ const Model = {
   ideaLimit, sectionMarkdown, transitionText, planDocument, keepSchema, sections, phases, statuses,
   priorities, taskOrders, priorityOf, setPriority, setPriorities, sortTasks, productStages, diagrams,
   questions, question, clarification, clarify, scopeLimit, safeScope, composeAnswers, scopeSummary,
-  template, groups, filterTasks, setStatuses, nextTask, phaseState, roadmapLayout, criteria, carryProgress,
+  template, groups, filterTasks, setStatuses, addTask, editTask, removeTask, editSection, titleLimit, sectionLimit, exchangeLimit, nextTask, phaseState, roadmapLayout, criteria, carryProgress,
   comparePlans, agentPrompt, promptAgents, promptModes, promptLimit, bundleFiles, sample, fresh,
   fromIdeaHash, fork, offline, validPlan, cleanPlan, validProject, exchange, fromExchange, markdown,
   exportFiles

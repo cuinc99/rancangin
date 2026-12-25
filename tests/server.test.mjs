@@ -686,6 +686,81 @@ test('aliran: status 200 dan byte pertama segera, baris baru tiap 10 detik, lalu
   assert.equal(waiting.status, 429);
 });
 
+test('pembatalan dari browser memutus panggilan AI yang berjalan dan mencegah panggilan berikutnya', async t => {
+  const api = detailedApi(t);
+  const signals = [];
+  const respond = globalThis.fetch;
+  // Meniru fetch asli: permintaan yang dibatalkan ditolak dengan alasan sinyalnya.
+  t.mock.method(globalThis, 'fetch', (url, options) => {
+    signals.push(options.signal);
+    return new Promise((resolve, reject) => {
+      options.signal.addEventListener('abort', () => reject(options.signal.reason));
+      respond(url, options).then(resolve, reject);
+    });
+  });
+  for (const provider of ['sandbase', 'astra']) {
+    for (const stage of [1, 2]) {
+      signals.length = 0;
+      const never = () => new Promise(() => {});
+      api.spec = stage === 1 ? never : detailedSpec();
+      api.schemas = [never];
+      const response = await raw('/api/plan', {method: 'POST',
+        headers: {Origin: site, 'Content-Type': 'application/json', 'X-Astra-Code': 'synthetic-Astra-code'},
+        body: JSON.stringify({provider, idea: 'Retribusi daerah', answers: '', feedback: '', previous: null})}, api.env);
+      while (signals.length < stage) await new Promise(resolve => setImmediate(resolve));
+      assert.equal(signals.at(-1).aborted, false);
+      await response.body.cancel();
+      for (let turn = 0; turn < 5; turn++) await new Promise(resolve => setImmediate(resolve));
+      assert.equal(signals.at(-1).aborted, true, provider + ' tahap ' + stage);
+      assert.equal(signals.length, stage, provider + ' tidak mengulang setelah dibatalkan');
+    }
+  }
+});
+
+test('pembatalan mengakhiri jeda coba ulang SandBase tanpa panggilan baru', async t => {
+  const api = detailedApi(t);
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    return new Response('', {status: 503});
+  });
+  const pauses = [];
+  const [start, stop] = [globalThis.setTimeout, globalThis.clearTimeout];
+  t.mock.method(globalThis, 'setTimeout', (done, ms) => {
+    const timer = start(done, ms);
+    if (ms === 5000) pauses.push(timer);
+    return timer;
+  });
+  const cleared = [];
+  t.mock.method(globalThis, 'clearTimeout', timer => {
+    cleared.push(timer);
+    stop(timer);
+  });
+  const response = await raw('/api/plan', {method: 'POST', headers: {Origin: site, 'Content-Type': 'application/json'},
+    body: JSON.stringify({provider: 'sandbase', idea: 'Retribusi daerah', answers: '', feedback: '', previous: null})}, api.env);
+  while (!pauses.length) await new Promise(resolve => setImmediate(resolve));
+  await response.body.cancel();
+  for (let turn = 0; turn < 5; turn++) await new Promise(resolve => setImmediate(resolve));
+  assert.ok(cleared.includes(pauses[0]), 'jeda dihentikan');
+  assert.equal(calls, 1);
+});
+
+test('Cloudflare AI menerima sinyal pembatalan dari permintaan', async () => {
+  const leaving = new AbortController();
+  let signal;
+  const reply = raw('/api/plan', {method: 'POST', signal: leaving.signal, headers: {Origin: site, 'Content-Type': 'application/json'},
+    body: JSON.stringify({provider: 'cloudflare', idea: 'Portal sekolah', answers: '', feedback: '', previous: null})},
+  {QUOTA: {prepare: () => ({bind: () => ({first: async () => ({used: 1})})})}, AI: {run: (_, __, options) => {
+    signal = options.signal;
+    return new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+  }}});
+  while (!signal) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(signal.aborted, false);
+  leaving.abort();
+  assert.equal((await reply).status, 502);
+  assert.equal(signal.aborted, true);
+});
+
 test('ref yang tetap salah ditandai di catatan tanpa menebak, dan tahap skema berhenti setelah dua kali', async t => {
   const {default: Model} = await import('../src/shared/model.ts');
   const api = detailedApi(t);

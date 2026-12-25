@@ -35,10 +35,14 @@ export function toPlan(result: unknown, previous: PlanInput['previous']): Plan {
     ]};
 }
 
+// Browser menolak bagian PRD di atas 100.000 karakter. Rincian subfitur tetap ada di daftar fitur bila dilepas dari sini.
+const sectionLimit = 100_000;
 function featureSection(features: Feature[]): string {
-  if (!features.some(f => f.subfeatures)) return features.map(f => f.name + ' — ' + f.description).join('\n');
-  return features.map(f => [f.name + ' — ' + f.description,
+  const plain = features.map(f => f.name + ' — ' + f.description).join('\n');
+  if (!features.some(f => f.subfeatures)) return plain;
+  const detailed = features.map(f => [f.name + ' — ' + f.description,
     ...(f.subfeatures ?? []).map(item => '• ' + item.name + ': ' + item.description)].join('\n')).join('\n\n');
+  return detailed.length <= sectionLimit ? detailed : plain;
 }
 
 // Hasil sudah memakai kuota atau biaya, jadi bidang rinci boleh kosong.
