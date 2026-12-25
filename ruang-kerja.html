@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Susun PRD, peta fitur, task, dan desain dari ide produk di satu ruang kerja.">
+  <title>Rancangin — Ruang perencanaan produk</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <script type="module" src="/src/client/workspace/main.ts"></script>
+</head>
+<body>
+  <noscript>Ruang kerja Rancangin membutuhkan JavaScript.</noscript>
+  <header class="top">
+    <a class="brand" href="./index.html" aria-label="Rancangin, buka beranda">
+      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="10" fill="#ff713f"/>
+        <path d="M9 21V12l7-4 7 4v8l-7 4-3-2m-4-10 7 4 7-4m-7 4v8m-7-3 3-2" fill="none" stroke="#251411" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      <strong>Rancangin</strong>
+    </a>
+    <span class="current" id="current"></span>
+    <div class="top-actions">
+      <button id="new" class="accent" type="button"><svg class="line-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Plan baru</button>
+      <button id="library" type="button">Plan saya</button>
+      <button id="download" type="button">Unduh</button>
+      <button id="share" type="button">Bagikan</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="conversation" aria-label="Percakapan plan">
+      <div class="chat-head"><h2>Percakapan</h2><span id="mode" class="badge"></span></div>
+      <div id="messages" class="messages" role="log" aria-label="Riwayat percakapan" tabindex="0"></div>
+      <div id="composer"></div>
+    </aside>
+    <section class="right" aria-label="Dokumen plan">
+      <nav id="tabs" class="tabs" role="tablist" aria-label="Bagian plan"></nav>
+      <div id="view" class="view" role="tabpanel" tabindex="0"></div>
+    </section>
+  </main>
+
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="dialog-head"><h2 id="dialog-title"></h2><form method="dialog"><button value="close" aria-label="Tutup">×</button></form></div>
+    <div id="dialog-body"></div>
+  </dialog>
+  <input id="import" type="file" accept=".json,application/json" hidden>
+  <output id="notice" class="notice" role="status" hidden></output>
+</body>
+</html>

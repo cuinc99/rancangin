@@ -1,0 +1,4 @@
+# Salin menjadi .dev.vars untuk mencoba SandBase atau Astra di mesin sendiri. .dev.vars tidak ikut ke git.
+SANDBASE_ENABLED=0
+SANDBASE_API_KEY=
+ASTRA_TEST_CODE=

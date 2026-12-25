@@ -1,0 +1,29 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Harus sama dengan nama Worker yang sekarang tayang agar rahasia dan domainnya tetap terpakai.
+  "name": "rancangin",
+  "main": "src/server/index.ts",
+  "compatibility_date": "2026-06-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  // Variabel yang diatur di dashboard (SANDBASE_ENABLED, ASTRA_DISABLED) tidak dihapus saat deploy.
+  "keep_vars": true,
+  "observability": { "enabled": true },
+  "assets": {
+    "binding": "ASSETS",
+    // Semua permintaan lewat Worker agar pemeriksaan host dan header keamanan selalu berlaku.
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "ai": { "binding": "AI" },
+  "d1_databases": [
+    {
+      "binding": "QUOTA",
+      "database_name": "rancangin",
+      // Ganti dengan ID dari `npx wrangler d1 list`. Selama belum diganti, `npm run deploy` menolak berjalan.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ]
+}
