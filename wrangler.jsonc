@@ -1,7 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   // Harus sama dengan nama Worker yang sekarang tayang agar rahasia dan domainnya tetap terpakai.
-  "name": "rancangin",
+  "name": "rancang-openbot",
   "main": "src/server/index.ts",
   "compatibility_date": "2026-06-01",
   "workers_dev": false,
@@ -20,9 +20,8 @@
   "d1_databases": [
     {
       "binding": "QUOTA",
-      "database_name": "rancangin",
-      // Ganti dengan ID dari `npx wrangler d1 list`. Selama belum diganti, `npm run deploy` menolak berjalan.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_name": "rancang-ai-quota",
+      "database_id": "414fd0cd-3a21-4443-8d9a-e75085f384fd",
       "migrations_dir": "migrations"
     }
   ]
