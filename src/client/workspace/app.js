@@ -3,15 +3,15 @@
   const M = globalThis.Rancang;
   const $ = id => document.getElementById(id);
   const requiredModelFns = [
-    'addTask', 'agentPrompt', 'bundleFiles', 'carryProgress', 'clarify', 'cleanPlan', 'comparePlans',
+    'activePhase', 'addTask', 'agentPrompt', 'blockers', 'bundleFiles', 'carryProgress', 'clarify', 'cleanPlan', 'comparePlans',
     'composeAnswers', 'criteria', 'diagrams', 'editSection', 'editTask', 'exchange', 'filterTasks', 'fork', 'fresh',
-    'fromExchange', 'fromIdeaHash', 'groups', 'keepSchema', 'markdown', 'nextTask', 'offline', 'phaseState',
-    'priorityOf', 'productStages', 'question', 'removeTask', 'roadmapLayout', 'safeScope', 'sample',
+    'fromExchange', 'fromIdeaHash', 'groups', 'keepSchema', 'markdown', 'nextTask', 'offline', 'phaseLabel', 'phaseNames', 'phaseState',
+    'planDocuments', 'priorityOf', 'question', 'removeTask', 'roadmapLayout', 'roadmapOf', 'safeScope', 'sample',
     'planDocument', 'scopeSummary', 'sectionMarkdown', 'setPriorities', 'setPriority', 'setStatuses', 'sortTasks', 'template',
     'transitionText', 'validProject'
   ];
   const requiredModelLists = [
-    'phases', 'priorities', 'promptAgents', 'promptModes', 'questions', 'sections', 'statuses',
+    'layers', 'priorities', 'promptAgents', 'promptModes', 'questions', 'sections', 'sizeNotes', 'sizes', 'statuses',
     'taskOrders', 'templates'
   ];
   const modelReady = Boolean(M) &&
@@ -51,13 +51,12 @@
   const storeKey = 'rancang.workspace.v3';
   // Hanya dibaca. Versi lama (v2 membuang prioritas task; v1 membuang status Gagal) tidak boleh berbagi kunci dengan v3.
   const legacyKeys = ['rancang.workspace.v2', 'rancang.workspace.v1'];
-  const tabs = ['Ringkasan', 'PRD', 'Roadmap', 'Task', 'Desain'];
+  const tabs = ['Ringkasan', 'PRD', 'Roadmap', 'Task'];
   const icons = [
     'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
     'M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6',
     'M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15',
-    'M4 4h16v16H4z M8 12l3 3 5-6',
-    'M9 14L19 4l2 2-10 10z M9 14c-5-1-3 5-6 6 4 2 8 0 8-4'
+    'M4 4h16v16H4z M8 12l3 3 5-6'
   ];
   const dialog = $('dialog');
   const pending = new Set();
@@ -92,8 +91,7 @@
   let tab = 0;
   let prdSection = 0;
   let prdZoom = 100;
-  let phase = 0;
-  // Zoom tiap kanvas (peta, diagram, desain) disimpan terpisah selama plan terbuka.
+  // Zoom tiap kanvas (peta dan diagram) disimpan terpisah selama plan terbuka.
   let scales = {};
   let mapNode = 'root';
   let featureFilter = '';
@@ -101,7 +99,6 @@
   let groupFilter = '';
   let priorityFilter = '';
   let taskOrder = '0';
-  let designView = 'kartu';
   let taskQuery = '';
   let taskView = 'papan';
   // Hanya berpengaruh di ponsel; di layar lebar semua filter selalu tampil.
@@ -247,8 +244,9 @@
     const lines = text.split('\n');
     return el('p', {class: 'prose'}, lines.map((line, index) => {
       const end = index < lines.length - 1 ? '\n' : '';
-      const [, mark = '', lead, rest] = /^(• )?([^:—]{2,70}?)((?: —|:) .*)$/.exec(line) ?? [];
-      const name = 'line' + (line.startsWith('• ') ? ' point' : '');
+      // Yang ditebalkan hanya label di awal baris, misalnya “Masalah: …” atau “Tujuan:”, bukan kalimat yang kebetulan memuat titik dua.
+      const [, mark = '', lead, rest] = /^(• )?([^:—.!?]{2,70}?(?= —)|[^\s:—.!?,]+(?: [^\s:—.!?,]+){0,4}(?=:))((?: —|:) .*|:)$/.exec(line) ?? [];
+      const name = 'line' + (line.startsWith('• ') ? ' point' : rest === ':' ? ' head' : '');
       return lead ? el('span', {class: name}, mark, el('strong', {}, lead), rest + end) : el('span', {class: name}, line + end);
     }));
   }
@@ -555,14 +553,11 @@
     project = item;
     readOnly = locked;
     let saved = true;
-    const showDesign = !locked && item.plan && item.designFirst === true;
-    if (showDesign) delete item.designFirst;
-    if ((clearHash && !locked) || showDesign) {
+    if (clearHash && !locked) {
       activeId = item.id;
       saved = save();
     }
-    tab = prdSection = phase = 0;
-    if (showDesign) tab = 4;
+    tab = prdSection = 0;
     scales = {};
     lastBulk = null;
     mapNode = 'root';
@@ -630,21 +625,36 @@
     $('share').disabled = !project.plan;
     renderChat(true);
     renderTabs();
+    $('view').setAttribute('data-masuk', 'buka');
     renderView(true);
   }
 
+  // Generator yang dipilih sudah terlihat di kolom isian, jadi kepala percakapan cukup menyebut asal plan atau yang sedang terjadi.
   function renderMode() {
     const source = planSource(project.plan);
-    const generator = generatorLabel[aiModes.get(project.id) ?? 'offline'];
-    const result = source ? '. Hasil: ' + source : '';
-    $('mode').textContent = readOnly ? 'Baca saja' + result
-      : pending.has(project.id) ? 'Sedang menyusun dengan ' + generator
+    const busy = pending.has(project.id);
+    const origin = source ? source === sourceLabel.contoh ? 'Plan contoh' : 'Disusun dengan ' + source : '';
+    $('mode').textContent = readOnly ? ['Baca saja', origin].filter(Boolean).join('. ')
+      : busy ? 'Sedang menyusun dengan ' + generatorLabel[aiModes.get(project.id) ?? 'offline']
       : reviews.has(project.id) ? 'Revisi AI siap ditinjau'
-      : 'Pilihan: ' + generator + result;
+      : origin || 'Plan belum disusun';
+    $('mode').setAttribute('data-sibuk', String(busy));
   }
 
-  // Ruang isian pengguna dalam byte JSON, di bawah batas konteks rinci di subdomain.mjs setelah dikurangi instruksi.
+  // Ruang isian pengguna dalam byte JSON, di bawah batas konteks rinci di route.ts setelah dikurangi instruksi.
   const detailedRoom = 90000;
+  // Judul task lama dikirim terpisah supaya revisi memakai judul yang sama. Bersama isi plan, kirimannya tetap di bawah 128 KiB.
+  const taskRoom = 24000;
+
+  function taskTitles(plan) {
+    const features = new Map(plan.features.map(feature => [feature.id, feature]));
+    let size = 0;
+    // Yang sudah dikerjakan didahulukan karena progresnya yang perlu dicocokkan.
+    return plan.tasks.slice().sort((a, b) => Number(b.status !== 0) - Number(a.status !== 0)).map(task => {
+      const feature = features.get(task.feature);
+      return {feature: feature.name, subfeature: feature.subfeatures?.find(item => item.id === task.subfeature)?.name ?? '', title: task.title};
+    }).filter(entry => (size += new TextEncoder().encode(JSON.stringify(entry)).length + 1) <= taskRoom);
+  }
 
   // Penyedia rinci juga menerima isi plan lama, supaya rincian yang tidak diminta berubah tetap terbawa.
   function revisionContext(plan, detailed, {idea, answers, feedback}) {
@@ -654,11 +664,11 @@
       const features = 'Fitur saat ini:\n' + plan.features.slice(0, 20).map(feature => '- ' + cut(feature.name.replace(/\s+/g, ' ').trim(), 60)).join('\n') + '\n\nRingkasan: ';
       return {summary: features + cut(plan.summary, 2000 - features.length), version: plan.version};
     }
-    const context = {summary: cut(plan.summary, 2000), version: plan.version};
+    const context = {summary: cut(plan.summary, 2000), version: plan.version, tasks: taskTitles(plan)};
     // Pendekkan isi plan lama, bukan masukan pengguna, bila seluruhnya melebihi batas server.
     for (let limit = 40000; limit >= 1000;) {
       const document = M.planDocument(plan, limit);
-      // Bentuk dan urutan bidang mengikuti contextFor di subdomain.mjs.
+      // Bentuk dan urutan bidang mengikuti contextFor di prompts.ts.
       const size = new TextEncoder().encode(JSON.stringify(JSON.stringify({ide: idea, klarifikasi: answers,
         revisi: feedback, ringkasanSebelumnya: context.summary, planLama: document}))).length;
       if (size <= detailedRoom) return {...context, document};
@@ -762,7 +772,7 @@
       notice.hidden = mode === 'offline';
       const recipient = mode === 'astra' ? 'SandBase, model GPT-6.3 Astra (berbayar)' : mode === 'sandbase' ? 'SandBase, model DeepSeek V4.1 Flash' : 'Cloudflare AI';
       notice.replaceChildren(el('strong', {class: 'generator-recipient'}, recipient),
-        el('span', {class: 'generator-details', tabindex: '0'}, 'Rancangin mengirim ide, jawaban, masukan revisi, ringkasan plan, dan nama fitur' + (mode === 'ai' ? '. ' : '. Saat revisi, seluruh isi PRD, fitur, dan skema data plan ini juga dikirim. ') + 'Hindari data sensitif. ' + (mode === 'ai' ? 'Cloudflare AI hanya menerima masukan pendek; pilih SandBase bila tersedia untuk ide yang panjang. ' : 'Plan rinci disusun dua tahap, spesifikasi lalu skema data, dan bisa memakan waktu 2–4 menit. ') + 'Tanpa batas harian, dengan jeda 8 detik antar permintaan' + (mode === 'astra' ? '' : ' yang berlaku bersama untuk semua pengguna') + '. Pakai asumsi membuka pratinjau. AI menyusun plan baru hanya setelah kamu memilih Setuju, buat plan. Revisi AI menjadi salinan baru setelah kamu menyetujui perbandingannya.'));
+        el('span', {class: 'generator-details', tabindex: '0'}, 'Rancangin mengirim ide, jawaban, masukan revisi, ringkasan plan, dan nama fitur' + (mode === 'ai' ? '. ' : '. Saat revisi, isi PRD, fitur, skema data, dan judul task plan ini juga dikirim; plan yang sangat besar dikirim sebagian. ') + 'Hindari data sensitif. ' + (mode === 'ai' ? 'Hasilnya lebih ringkas dan tanpa rincian kolom tabel, biasanya selesai di bawah satu menit; pilih SandBase bila tersedia untuk plan yang rinci. ' : 'Plan rinci disusun tiga tahap: spesifikasi, skema data, lalu task. Biasanya 2–7 menit, lebih lama saat layanannya sibuk. ') + (mode === 'ai' ? 'Kuotanya terbatas per hari, dengan jeda 8 detik antar permintaan' : 'Tanpa batas harian, dengan jeda 8 detik antar permintaan') + (mode === 'astra' ? '' : ' yang berlaku bersama untuk semua pengguna') + '. Pakai asumsi membuka pratinjau. AI menyusun plan baru hanya setelah kamu memilih Setuju, buat plan. Revisi AI menjadi salinan baru setelah kamu menyetujui perbandingannya.'));
     }
     const mode = aiModes.get(item.id) ?? 'offline';
     explainProvider(mode);
@@ -784,7 +794,7 @@
       sandbaseAvailable ? option(generatorLabel.sandbase, 'sandbase') : null,
       astraAvailable ? option('GPT-6.3 Astra (berbayar)', 'astra') : null) : null;
     if (generator) generator.value = mode;
-    editor.replaceChildren(el('form', {class: 'composer', onsubmit: event => {
+    editor.replaceChildren(el('form', {class: 'composer', 'data-sibuk': busy ? '' : null, onsubmit: event => {
       event.preventDefault();
       if (reviews.has(item.id)) {
         if (item === project) openReview(item, reviews.get(item.id));
@@ -811,7 +821,7 @@
     button('Salin ketikan terbaru', () => copy(entry.value), {id: 'copy-draft'}),
     waiting ? muted('Usulan revisi AI belum disimpan dan akan hilang bila halaman dimuat ulang.') : null,
     el('div', {class: 'composer-actions'}, generator, el('div', {class: 'send-actions'}, shortcuts, submit)), cloudAvailable ? notice : null,
-    busy ? el('p', {id: 'keep-open', class: 'muted', role: 'status'}, 'Jangan tutup halaman ini. ' + (['sandbase', 'astra'].includes(mode) ? 'Penyusunan bisa memakan waktu 2–4 menit, atau lebih lama bila skema datanya perlu diperbaiki. ' : '') + 'Hasil AI hilang bila halaman ditutup atau dimuat ulang sebelum selesai.') : null,
+    busy ? el('p', {id: 'keep-open', class: 'muted', role: 'status'}, 'Jangan tutup halaman ini. ' + (['sandbase', 'astra'].includes(mode) ? 'Spesifikasi, skema data, dan task disusun berurutan, biasanya 2–7 menit. ' : '') + 'Hasil AI hilang bila halaman ditutup atau dimuat ulang sebelum selesai.') : null,
     busy ? el('progress', {'aria-label': 'Penyusunan plan sedang berlangsung'}) : null), oldDrafts(item));
     updateWarnings();
     $('steps')?.replaceChildren(...planSteps());
@@ -932,9 +942,11 @@
     const code = el('input', {id: 'astra-code', type: 'password', autocomplete: 'off',
       required: '', minlength: 8, maxlength: 128, pattern: '[!-~]{8,128}'});
     showDialog('GPT-6.3 Astra via SandBase (berbayar)',
-      el('p', {}, 'SandBase menerima ide, jawaban klarifikasi, dan masukan revisi. Saat revisi, seluruh isi PRD, fitur, dan skema data plan ini juga dikirim. Hindari data sensitif.'),
-      el('p', {}, 'Tarif US$8 input dan US$40 output per sejuta token. Satu permintaan memakai dua panggilan AI, atau tiga bila skema datanya perlu diperbaiki. Output tiap panggilan dibatasi 8.000 token, jadi output paling banyak US$0,96. Input menambah biaya sesuai panjang ide dan plan lama; revisi plan besar diperkirakan bisa mencapai sekitar US$1,60 seluruhnya. Contoh plan baru 8.000 token input + 12.000 token output: US$0,54. Biaya aktual tergantung jumlah token, dan jawaban yang gagal dipakai tetap bisa ditagih.'),
-      el('p', {}, 'Tanpa batas harian, dengan jeda 8 detik antar permintaan. Setiap permintaan bisa ditagih, jadi total biaya mengikuti jumlah permintaan.'),
+      el('dl', {class: 'facts'},
+        el('dt', {}, 'Yang dikirim'), el('dd', {}, 'Ide, jawaban klarifikasi, dan masukan revisi. Saat revisi, isi PRD, fitur, skema data, dan judul task plan ini juga dikirim; plan yang sangat besar dikirim sebagian. Hindari data sensitif.'),
+        el('dt', {}, 'Biaya'), el('dd', {}, 'Sekitar US$1,50 untuk plan baru. Revisi plan besar bisa mencapai sekitar US$3.',
+          el('small', {}, 'Satu permintaan memakai 3–6 panggilan AI. Tarifnya US$8 input dan US$40 output per sejuta token, dengan output paling banyak 8.000 token tiap panggilan. Biaya aktual mengikuti jumlah token, dan jawaban yang gagal dipakai tetap bisa ditagih.')),
+        el('dt', {}, 'Batas'), el('dd', {}, 'Tanpa batas harian, dengan jeda 8 detik antar permintaan. Total biaya mengikuti jumlah permintaan.')),
       el('form', {onsubmit: event => {
         event.preventDefault();
         if (!dialog.open || astraInput !== code || item !== project || aiModes.get(item.id) !== 'astra') return;
@@ -947,8 +959,8 @@
         clearAstraInput();
         dialog.close();
         void submitChat(typed.trim(), typed, credential);
-      }}, el('label', {for: 'astra-code'}, 'Kode uji pribadi'), code,
-      el('div', {class: 'menu-actions'}, button('Batal', () => {
+      }}, el('div', {class: 'field'}, el('label', {for: 'astra-code'}, 'Kode uji pribadi'), code),
+      el('div', {class: 'menu-actions end'}, button('Batal', () => {
         clearAstraInput();
         dialog.close();
       }), el('button', {type: 'submit', class: 'accent'}, 'Kirim ke Astra'))));
@@ -1011,8 +1023,8 @@
     }
     const explicitProvider = astra || mode === 'sandbase' ? mode : undefined;
     const providerName = generatorLabel[mode];
-    // Plan rinci memakai dua panggilan, atau tiga bila skema perlu diperbaiki, masing-masing sampai 180 detik di server.
-    const waitSeconds = explicitProvider ? 560 : 100;
+    // Server menyelesaikan semua tahap plan rinci dalam 720 detik.
+    const waitSeconds = explicitProvider ? 740 : 210;
     if (wasRevision && !useCloud) {
       try {
         openReview(item, {value, plan: M.offline(item.idea, answers, value, item.plan), cloud: false});
@@ -1038,11 +1050,11 @@
     pending.add(item.id);
     renderChat(true);
     let created = false;
-    let showDesign = false;
     let controller;
     let timeout;
     try {
       let plan;
+      let notes = [];
       if (useCloud) {
         const previous = revisionContext(item.plan, Boolean(explicitProvider), {idea: item.idea, answers, feedback: value});
         controller = new AbortController();
@@ -1064,13 +1076,15 @@
           throw new Error(typeof payload?.error === 'string' ? payload.error.slice(0, 240) : 'Sambungan ke ' + providerName + ' terputus sebelum hasilnya lengkap.');
         }
         plan = M.cleanPlan(payload);
+        // Catatan server tentang bagian yang belum dirinci AI. Bukan isi plan, jadi hanya ditampilkan di percakapan.
+        if (Array.isArray(payload.notes)) notes = payload.notes.filter(note => typeof note === 'string').slice(0, 3).map(note => note.slice(0, 800));
         if (plan.source !== 'ai' || plan.provider !== explicitProvider) throw new Error();
         if (wasRevision && explicitProvider) M.keepSchema(plan, item.plan);
       } else {
         plan = M.offline(item.idea, answers);
       }
       if (wasRevision) {
-        reviews.set(item.id, {value, plan, cloud: true});
+        reviews.set(item.id, {value, plan, notes, cloud: true});
         return;
       }
       created = commit(item, next => {
@@ -1078,10 +1092,8 @@
         next.plan = {...M.cleanPlan(plan), title: next.title};
         next.answers = answers;
         delete next.scope;
-        showDesign = next.designFirst === true;
-        if (showDesign && item === project) delete next.designFirst;
         addMessage(next, 'user', value);
-        addMessage(next, 'assistant', useCloud ? readyText(plan)
+        addMessage(next, 'assistant', useCloud ? readyText(plan, notes)
           : 'Draft offline siap. Susunan awal mengikuti topik dan prioritas yang kamu berikan.');
       });
       if (created) setDraft(item, '', context);
@@ -1112,12 +1124,10 @@
         clearFilters();
         lastBulk = null;
         renderChat(true);
-        if (showDesign) selectTab(4, true);
-        else {
-          renderView(true);
-          if (!mobileResult) $('entry')?.focus();
-          else notify('Plan siap. Buka Percakapan untuk merevisinya.');
-        }
+        $('view').setAttribute('data-masuk', 'buka');
+        renderView(true);
+        if (!mobileResult) $('entry')?.focus();
+        else notify('Plan siap. Buka Percakapan untuk merevisinya.');
         if (mobileResult) {
           showPanel('plan');
           $('view').focus({preventScroll: true});
@@ -1166,20 +1176,20 @@
         changeList('Fitur dihapus', features.removed, featureLine, expanded), changeList('Fitur diubah', features.changed, changedLine)),
       changeSection('Task', total(tasks), changeList('Task ditambah', tasks.added, taskLine),
         changeList('Task dihapus', tasks.removed, taskLine), changeList('Task diubah', tasks.changed, changedLine)),
-      changeSection('Layar', total(pages) + (pages.reordered ? ', urutan berubah' : ''),
-        changeList('Layar ditambah', pages.added, name => name, expanded), changeList('Layar dihapus', pages.removed, name => name, expanded)),
-      changeSection('PRD', prd.length ? prd.length + ' bagian berubah' : 'Tidak ada bagian yang berubah',
+      changeSection('Halaman', total(pages) + (pages.reordered ? ', urutan berubah' : ''),
+        changeList('Halaman ditambah', pages.added, name => name, expanded), changeList('Halaman dihapus', pages.removed, name => name, expanded)),
+      changeSection('PRD dan roadmap', prd.length ? prd.length + ' bagian berubah' : 'Tidak ada bagian yang berubah',
         prd.map(section => el('details', {class: 'change'}, el('summary', {}, section.name),
           [['Teks lama', section.removed], ['Teks baru', section.added]].map(([label, lines]) => lines.length
             ? el('div', {class: 'change-text'}, el('strong', {}, label), lines.map(line => el('p', {class: 'prose'}, line))) : null))))
     ];
   }
 
-  const readyText = plan => 'Plan dari ' + planSource(plan) + ' siap ditinjau.' +
+  const readyText = (plan, notes = []) => ['Plan dari ' + planSource(plan) + ' siap ditinjau.' +
     (plan.schema?.note ? ' Skema datanya masih dari versi sebelumnya; lihat bagian Skema data di PRD.'
-      : plan.provider && !plan.schema ? ' Skema datanya belum tersusun; lihat bagian Skema data di PRD.' : '');
+      : plan.provider && !plan.schema ? ' Skema datanya belum tersusun; lihat bagian Skema data di PRD.' : ''), ...notes].join('\n\n');
 
-  function openReview(item, {value, plan: proposal, cloud}) {
+  function openReview(item, {value, plan: proposal, notes = [], cloud}) {
     const plan = M.cleanPlan(proposal);
     // Status dibaca saat peninjauan dibuka karena task bisa berubah selama AI menyusun.
     if (cloud) M.carryProgress(item.plan, plan);
@@ -1195,11 +1205,10 @@
       if (cloud) {
         next.id = M.fresh().id;
         next.title = copyTitle;
-        delete next.designFirst;
       }
       next.plan = {...plan, title: next.title};
       addMessage(next, 'user', value);
-      addMessage(next, 'assistant', cloud ? readyText(plan)
+      addMessage(next, 'assistant', cloud ? readyText(plan, notes)
         : 'Generator offline memasukkan masukan ke PRD dan daftar peninjauan. Untuk mengubah cakupan langsung, gunakan “tambah fitur: Nama” atau “hapus fitur: Nama”.');
       const nextProjects = cloud ? [...projects, next] : projects.map(entry => entry === item ? next : entry);
       const nextActiveId = cloud ? next.id : activeId;
@@ -1244,6 +1253,7 @@
       muted('Versi ' + changes.version.join(' → ') + '. ' + (cloud
         ? 'Belum ada yang disimpan. Bila disetujui, revisi menjadi salinan baru dan plan asli tidak berubah.'
         : 'Belum ada yang disimpan. Bila disetujui, revisi mengganti isi plan ini.')),
+      notes.map(note => el('p', {class: 'hint'}, note)),
       reviewDetails(changes, cloud),
       el('div', {class: 'review-actions'}, error, muted('Batal atau Esc membuang usulan ini. Masukanmu tetap tersimpan sebagai draf.'),
         paid ? muted('Usulan berbayar ini hanya ada di tab ini. Unduh sebelum memuat ulang halaman bila belum tersimpan.') : null,
@@ -1257,6 +1267,8 @@
   }
 
   function selectTab(index, focus = false) {
+    // Isi baru masuk dari arah tab yang dituju.
+    $('view').setAttribute('data-masuk', index === tab ? '' : index > tab ? 'kanan' : 'kiri');
     tab = index;
     showPanel('plan');
     renderTabs();
@@ -1264,40 +1276,59 @@
     if (focus) $('tab-' + index).focus();
   }
 
+  // Tombol tab dibuat sekali supaya penandanya bisa bergeser dari tab lama ke tab baru.
   function renderTabs() {
-    $('tabs').replaceChildren(...tabs.map((name, index) => {
-      const control = button([icon(icons[index]), name], () => selectTab(index, true), {
-        id: 'tab-' + index, role: 'tab', 'aria-selected': String(index === tab), 'aria-controls': 'view', tabindex: index === tab ? 0 : -1
-      });
-      control.addEventListener('keydown', event => {
-        const destination = {
-          ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length,
-          Home: 0, End: tabs.length - 1
-        }[event.key];
-        if (destination == null) return;
-        event.preventDefault();
-        selectTab(destination, true);
-      });
-      return control;
-    }));
+    if (!$('tab-mark')) {
+      $('tabs').replaceChildren(el('span', {class: 'tab-mark', id: 'tab-mark', 'aria-hidden': 'true'}), ...tabs.map((name, index) => {
+        const control = button([icon(icons[index]), name], () => selectTab(index, true), {id: 'tab-' + index, role: 'tab', 'aria-controls': 'view'});
+        control.addEventListener('keydown', event => {
+          const destination = {
+            ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length,
+            Home: 0, End: tabs.length - 1
+          }[event.key];
+          if (destination == null) return;
+          event.preventDefault();
+          selectTab(destination, true);
+        });
+        return control;
+      }));
+      // Lebar tab berubah saat fon selesai dimuat atau jendela diubah ukurannya.
+      if (typeof ResizeObserver === 'function') new ResizeObserver(placeTabMark).observe($('tabs'));
+    }
+    tabs.forEach((_, index) => {
+      $('tab-' + index).setAttribute('aria-selected', String(index === tab));
+      $('tab-' + index).setAttribute('tabindex', index === tab ? 0 : -1);
+    });
+    placeTabMark();
     $('view').setAttribute('aria-labelledby', 'tab-' + tab);
   }
 
-  function heading(title, description) {
-    return el('header', {class: 'view-heading'}, el('h1', {}, title), description ? el('p', {}, description) : null);
+  function placeTabMark() {
+    const current = $('tab-' + tab);
+    $('tab-mark').setAttribute('style', 'width:' + (current.offsetWidth || 0) + 'px;translate:' + (current.offsetLeft || 0) + 'px');
   }
+
+  function heading(title, description, ...actions) {
+    return el('header', {class: 'view-heading'}, el('h1', {}, title), description ? el('p', {}, description) : null,
+      actions.length ? el('div', {class: 'controls'}, actions) : null);
+  }
+
+  const shortPhase = (plan, index) => plan.roadmap ? 'Fase ' + (index + 1) : M.phaseNames(plan)[index];
+  const copyDocument = name => copy(M.bundleFiles(project.plan)[name]);
 
   function renderView(reset = false) {
     const view = $('view');
     const plan = project.plan;
+    // Gambar ulang di tab yang sama, misalnya saat menyaring task, tidak perlu dianimasikan.
+    if (!reset) view.setAttribute('data-masuk', '');
     viewCleanup?.();
     viewCleanup = afterRender = refreshTasks = refreshCanvas = null;
     if (!plan) {
       view.replaceChildren(el('section', {class: 'empty'}, plates(),
-        heading(project.title, 'Kirim ide, jawab tiga pertanyaan singkat, lalu setujui ruang lingkup untuk menyusun PRD, roadmap, task, dan mockup.'),
+        heading(project.title, 'Kirim ide, jawab tiga pertanyaan singkat, lalu setujui ruang lingkup. Hasilnya ringkasan, PRD, roadmap, dan task yang siap dikerjakan.'),
         el('ol', {class: 'steps', id: 'steps', 'aria-label': 'Langkah menyusun plan'}, planSteps())));
     } else {
-      view.replaceChildren([overview, prd, roadmap, kanban, design][tab](plan));
+      view.replaceChildren([overview, prd, roadmap, kanban][tab](plan));
     }
     if (reset) view.scrollTop = 0;
     afterRender?.();
@@ -1319,35 +1350,56 @@
         el('strong', {}, name, index < current ? el('span', {class: 'sr-only'}, ' (selesai)') : null), el('small', {}, note)));
   }
 
-  // Ringkasan: tiga tahap sebagai map bertab, lalu satu petak untuk tiap task di setiap fitur.
+  // Ringkasan: satu langkah berikutnya, tiga dokumen, gambaran produk, lalu satu petak untuk tiap task di setiap fitur.
   function overview(plan) {
-    return el('section', {class: 'overview'}, heading(plan.title, plan.summary), stages(plan, true), featureProgress(plan));
+    // Kalimat pertama Ikhtisar biasanya sama dengan ringkasan yang sudah ada di kepala halaman.
+    const product = plan.prd[0].startsWith(plan.summary) ? plan.prd[0].slice(plan.summary.length).trim() : plan.prd[0];
+    return el('section', {class: 'overview'}, heading(plan.title, plan.summary), nextStep(plan), documents(plan),
+      product ? el('section', {class: 'product', 'aria-labelledby': 'product-title'},
+        el('div', {class: 'toolbar'}, el('h2', {id: 'product-title'}, 'Gambaran produk'),
+          button('Salin ringkasan', () => copyDocument('ringkasan.md'), {id: 'copy-summary'})), prose(product)) : null,
+      featureProgress(plan));
   }
 
-  function prdSheet(plan) {
-    return el('span', {class: 'sheet kertas'}, M.sections.slice(0, 4).map((section, index) => el('span', {class: 'sheet-section'},
-      el('b', {}, (index + 1) + '. ' + section), el('small', {}, plan.prd[index].split('\n')[0]))));
+  // Baris pertama yang berisi, tanpa judul daftar dan tanda poinnya.
+  const firstLine = text => (text.split('\n').find(line => line.trim() && !line.endsWith(':')) ?? '').replace(/^• /, '');
+
+  function documents(plan) {
+    const open = {prd: 1, roadmap: 2, task: 3};
+    const upcoming = [1, 0].flatMap(status => plan.tasks.filter(task => task.status === status && task.phase === M.activePhase(plan)));
+    const contents = {
+      prd: () => el('span', {class: 'doc-lines'}, M.sections.map((section, index) => el('span', {}, el('b', {}, section),
+        el('small', {}, index === 5 && plan.schema ? plan.schema.tables.length + ' tabel' : firstLine(plan.prd[index]))))),
+      roadmap: () => el('span', {class: 'doc-lines phases'}, M.phaseNames(plan).map((name, index) => {
+        const {done, total} = M.phaseState(plan, index);
+        return el('span', {'data-aktif': index === M.activePhase(plan) ? '' : null}, el('b', {}, name), el('small', {}, done + ' dari ' + total + ' task'));
+      }), el('small', {class: 'doc-goal'}, M.roadmapOf(plan)[M.activePhase(plan)].goal)),
+      task: () => el('span', {class: 'doc-lines'}, statusBar(plan.tasks), upcoming.slice(0, 5).map(task => el('span', {'data-status': task.status},
+        el('b', {}, task.title), el('small', {}, M.statuses[task.status]))))
+    };
+    return el('ul', {class: 'documents', 'aria-label': 'Dokumen plan'}, M.planDocuments(plan).map(({key, name, label, note}) =>
+      el('li', {}, button([
+        el('span', {class: 'doc-head'}, icon(icons[open[key]]), el('strong', {}, name), el('span', {class: 'badge'}, label)),
+        el('small', {class: 'doc-note'}, note),
+        el('span', {class: 'doc-content', 'aria-hidden': 'true'}, contents[key]())
+      ], () => key === 'task' ? openTasks('') : selectTab(open[key], true), {class: 'document', id: 'dokumen-' + key}))));
   }
 
-  // Tahap produk. Fase task punya kartu dan filter sendiri di Roadmap dan Task.
-  function stages(plan, detailed = false) {
-    const actions = {prd: () => selectTab(1, true), desain: () => selectTab(4, true), task: () => openTasks('')};
-    const contents = {prd: () => prdSheet(plan), desain: () => mock(plan, 0)};
-    return el('ol', {class: 'stages' + (detailed ? ' detailed' : ''), 'aria-label': 'Tahap produk'}, M.productStages(plan).map((stage, index) =>
-      el('li', {'data-state': stage.label}, button([
-        el('span', {class: 'folder-tab'}, el('span', {class: 'folder-number'}, String(index + 1)), el('strong', {}, stage.name)),
-        el('span', {class: 'folder-state'}, stage.label),
-        detailed && contents[stage.key] ? el('span', {class: 'folder-content', 'aria-hidden': 'true'}, contents[stage.key]()) : null,
-        el('span', {class: 'folder-note'}, stage.note)
-      ], actions[stage.key], {class: 'stage', id: 'stage-' + stage.key}), detailed && stage.key === 'task' ? nextStep(plan) : null)));
+  // Satu batang yang terbagi menurut jumlah task di tiap status, dari yang selesai.
+  function statusBar(tasks) {
+    return el('span', {class: 'status-bar', 'aria-hidden': 'true'}, [2, 1, 3, 0].map(status => {
+      const count = tasks.filter(task => task.status === status).length;
+      return count ? el('i', {'data-status': status, style: 'flex-grow:' + count}) : null;
+    }));
   }
 
   function nextStep(plan) {
     const task = M.nextTask(plan);
-    return el('div', {class: 'next-step'}, task ? [
-      el('p', {}, el('small', {}, 'Task berikutnya'), el('strong', {}, task.title), el('small', {}, 'Fase ' + M.phases[task.phase])),
-      button('Lanjutkan task', () => continueTask(task), {class: 'accent'})
-    ] : el('p', {}, el('strong', {}, 'Semua task selesai.')));
+    if (!task) return el('div', {class: 'next-step'}, el('p', {}, el('strong', {}, 'Semua task selesai.')));
+    return el('div', {class: 'next-step'},
+      el('p', {}, el('small', {}, 'Task berikutnya'), el('strong', {}, task.title),
+        el('small', {}, [M.phaseLabel(plan, task.phase), task.layer == null ? '' : M.layers[task.layer], task.size == null ? '' : M.sizeNotes[task.size]].filter(Boolean).join(', '))),
+      button('Lanjutkan task', () => continueTask(task), {class: 'accent'}));
   }
 
   function featureProgress(plan) {
@@ -1481,7 +1533,7 @@
 
   function prd(plan) {
     const surfaces = M.diagrams(plan).map(item => diagram(plan, item));
-    const article = el('article', {class: 'prd kertas'}, M.sections.map((section, index) =>
+    const article = el('article', {class: 'prd'}, M.sections.map((section, index) =>
       el('section', {'aria-labelledby': 'prd-title-' + index},
         el('div', {class: 'prd-head'}, el('h2', {id: 'prd-title-' + index, tabindex: -1}, (index + 1) + '. ' + section),
           readOnly || (index === 5 && plan.schema) ? null : button('Ubah', () => editPrd(index), {id: 'edit-prd-' + index, 'aria-label': 'Ubah bagian ' + section}),
@@ -1582,7 +1634,6 @@
       (node.fields ?? [node.note]).map(text => el('small', {}, text))], () => {
       controls.forEach((control, index) => control.setAttribute('aria-pressed', String(nodes[index] === node)));
       detail.replaceChildren(el('strong', {}, node.label), el('p', {class: 'prose'}, node.detail),
-        ...(node.page != null ? [button('Buka mockup', () => showMockup(plan, node.page))] : []),
         ...(node.feature != null ? [button('Lihat task fitur ini', () => openTasks(node.feature))] : []));
     }, {class: 'map-node ' + node.type, id: 'diagram-' + key + '-' + node.id, title: node.label, 'aria-pressed': 'false', style: box(node)}));
     const names = new Map(nodes.map(node => [node.id, node.label]));
@@ -1635,7 +1686,7 @@
       const item = items.find(entry => entry.key === node.key);
       detail.replaceChildren(el('small', {}, (item.derived ? 'Kelompok otomatis dari ' : 'Subfitur dari ') + feature.name),
         el('h2', {}, item.name), el('p', {class: 'prose'}, item.description),
-        el('ul', {}, item.tasks.map(t => el('li', {}, t.title, ' ', el('small', {}, M.phases[t.phase] + ', ' + M.statuses[t.status].toLowerCase())))),
+        el('ul', {}, item.tasks.map(t => el('li', {}, t.title, ' ', el('small', {}, shortPhase(plan, t.phase) + ', ' + M.statuses[t.status].toLowerCase())))),
         button('Lihat ' + item.tasks.length + ' task', () => openTasks(feature.id, item.key), {class: 'accent'}));
     }
 
@@ -1644,29 +1695,39 @@
     return [el('div', {class: 'toolbar'}, el('h2', {}, 'Peta fitur'), surface.bar), surface.viewport, detail];
   }
 
+  // Garis waktu fase: tujuan, syarat selesai, dan fitur tiap fase terbaca tanpa membuka apa pun.
   function roadmap(plan) {
-    const unfinished = plan.tasks.some(t => t.phase === phase && t.status !== 2);
-    return el('section', {}, heading('Roadmap', 'Jelajahi fitur dan subfitur, lalu buka task yang terkait.'),
-      el('h2', {}, 'Tahap produk'), stages(plan),
-      featureMap(plan),
-      el('h2', {class: 'section-title'}, 'Fase task'),
-      muted('Kelompok pekerjaan di dalam implementasi. Statusnya dihitung dari task tiap fase.'),
-      el('div', {class: 'stage-grid'}, M.phases.map((name, index) => {
-        const state = M.phaseState(plan, index);
-        return button([name, el('small', {}, state.label + ', ' + state.done + ' dari ' + state.total + ' selesai')], () => {
-          phase = index;
-          renderView();
-          $('phase-' + index).focus();
-        }, {id: 'phase-' + index, class: 'phase' + (phase === index ? ' selected' : ''), 'aria-pressed': String(phase === index)});
-      })),
-      el('div', {class: 'toolbar'}, el('h2', {}, 'Fitur di fase ' + M.phases[phase]),
-        el('div', {class: 'controls'}, button('Lihat task fase', () => openTasks('', '', String(phase))),
-          unfinished ? button('Pratinjau prompt fase', () => showPrompt({phase}, 'Prompt fase ' + M.phases[phase])) : null)),
-      plan.features.filter(f => plan.tasks.some(t => t.phase === phase && t.feature === f.id)).map(f => el('details', {class: 'feature'},
-        el('summary', {}, f.name), el('p', {}, f.description),
-        el('ul', {}, plan.tasks.filter(t => t.phase === phase && t.feature === f.id).map(t => el('li', {}, t.title))),
-        button('Lihat task fitur', () => openTasks(f.id, '', String(phase))))),
-      plan.tasks.some(t => t.phase === phase) ? null : muted('Belum ada task pada fase ini.'));
+    const active = M.activePhase(plan);
+    return el('section', {class: 'roadmap'},
+      heading('Roadmap', 'Tiap fase punya tujuan dan syarat selesai. Kerjakan berurutan, dan lanjut bila syaratnya terpenuhi.',
+        button('Salin roadmap', () => copyDocument('roadmap.md'), {id: 'copy-roadmap'})),
+      el('ol', {class: 'timeline', 'aria-label': 'Fase roadmap'}, M.roadmapOf(plan).map((item, index) => phaseCard(plan, item, index, index === active))),
+      featureMap(plan));
+  }
+
+  function phaseCard(plan, {name, goal, exit}, index, active) {
+    const tasks = plan.tasks.filter(task => task.phase === index);
+    const state = M.phaseState(plan, index);
+    const finished = state.total > 0 && state.done === state.total;
+    const title = 'phase-title-' + index;
+    return el('li', {class: 'phase', id: 'phase-' + index, 'data-keadaan': finished ? 'selesai' : active ? 'aktif' : 'nanti', 'aria-current': active && !finished ? 'step' : null},
+      el('span', {class: 'phase-mark', 'aria-hidden': 'true'}, finished ? icon('M5 12.5l4.5 4.5L19 7.5') : String(index + 1)),
+      el('section', {class: 'phase-card', 'aria-labelledby': title},
+        el('div', {class: 'phase-head'}, el('h2', {id: title}, el('span', {class: 'sr-only'}, 'Fase ' + (index + 1) + ': '), name),
+          el('span', {class: 'badge', 'data-keadaan': finished ? 'selesai' : active ? 'aktif' : 'nanti'}, state.label)),
+        el('p', {class: 'phase-goal'}, goal),
+        state.total ? el('div', {class: 'progress-line'}, statusBar(tasks),
+          el('small', {}, state.done + ' dari ' + state.total + ' task selesai' + (state.failed ? ', ' + state.failed + ' gagal' : ''))) : muted('Belum ada task pada fase ini.'),
+        el('div', {class: 'phase-body'},
+          el('div', {}, el('h3', {}, 'Selesai bila'), el('ul', {class: 'checks'}, exit.map(text => el('li', {}, text)))),
+          tasks.length ? el('div', {}, el('h3', {}, 'Fitur di fase ini'), el('ul', {class: 'phase-features'},
+            plan.features.filter(feature => tasks.some(task => task.feature === feature.id)).map(feature => {
+              const own = tasks.filter(task => task.feature === feature.id);
+              return el('li', {}, button([el('span', {}, feature.name), el('small', {}, own.filter(task => task.status === 2).length + '/' + own.length,
+                el('span', {class: 'sr-only'}, ' task selesai'))], () => openTasks(feature.id, '', String(index)), {title: feature.description}));
+            }))) : null),
+        tasks.length ? el('div', {class: 'controls'}, button('Lihat task fase', () => openTasks('', '', String(index)), {'aria-label': 'Lihat task fase ' + (index + 1)}),
+          finished ? null : button('Pratinjau prompt fase', () => showPrompt({phase: index}, 'Prompt ' + M.phaseLabel(plan, index)), {'aria-label': 'Pratinjau prompt fase ' + (index + 1)})) : null));
   }
 
   const taskFields = {
@@ -1737,7 +1798,7 @@
     };
     const items = featureFilter ? M.groups(plan, featureFilter) : [];
     if (!items.some(entry => entry.key === groupFilter)) groupFilter = '';
-    const phases = filterSelect('phase-filter', [option('Semua fase', ''), M.phases.map(option)], phaseFilter, value => { phaseFilter = value; });
+    const phases = filterSelect('phase-filter', [option('Semua fase', ''), M.phaseNames(plan).map((_, index) => option(M.phaseLabel(plan, index), index))], phaseFilter, value => { phaseFilter = value; });
     const features = filterSelect('feature-filter', [option('Semua fitur', ''), plan.features.map(f => option(f.name, f.id))], featureFilter, value => {
       featureFilter = value;
       groupFilter = '';
@@ -1761,6 +1822,7 @@
     function taskCard(task, grouped) {
       const feature = plan.features.find(f => f.id === task.feature);
       const sub = feature.subfeatures?.find(entry => entry.id === task.subfeature);
+      const waiting = M.blockers(plan, task).length;
       const check = readOnly ? null : el('input', {type: 'checkbox', id: 'choose-' + task.id, 'aria-label': 'Pilih ' + task.title, onchange: event => {
         if (event.target.checked) selected.add(task.id);
         else selected.delete(task.id);
@@ -1778,10 +1840,12 @@
         el('div', {class: 'task-title'}, check, button(task.title, () => showTask(task), {id: 'open-' + task.id, class: 'link', 'aria-haspopup': 'dialog'})),
         el('div', {class: 'task-meta muted'}, [grouped || featureFilter ? '' : feature.name,
           // Di papan yang sempit, subfitur cukup dibaca di detail task.
-          taskView === 'daftar' || featureFilter ? sub?.name : '', phaseFilter ? '' : M.phases[task.phase]]
+          taskView === 'daftar' || featureFilter ? sub?.name : '', phaseFilter ? '' : shortPhase(plan, task.phase),
+          task.layer == null ? '' : M.layers[task.layer], task.size == null ? '' : M.sizes[task.size]]
           .filter(Boolean).map(text => el('span', {}, text)),
           // Normal adalah nilai bawaan, jadi hanya prioritas lain yang perlu terlihat di kartu.
-          M.priorityOf(task) === 1 ? null : el('span', {class: 'priority p' + M.priorityOf(task)}, 'Prioritas ' + M.priorities[M.priorityOf(task)])),
+          M.priorityOf(task) === 1 ? null : el('span', {class: 'priority p' + M.priorityOf(task)}, 'Prioritas ' + M.priorities[M.priorityOf(task)]),
+          task.status === 2 || !waiting ? null : el('span', {}, 'Menunggu ' + waiting + ' task')),
         readOnly ? taskView === 'daftar' ? el('span', {class: 'badge'}, M.statuses[task.status]) : null
           : el('label', {}, 'Status', taskSelect('status', task, {id: 'task-' + task.id, 'aria-label': 'Status ' + task.title}, () => moveCard(task, () => {
             refresh();
@@ -1838,13 +1902,19 @@
         || matchMedia('(prefers-reduced-motion: reduce)').matches) return update();
       const name = value => { const card = $('open-' + task.id)?.closest('.task'); if (card) card.style.viewTransitionName = value; };
       name('task-pindah');
+      // Selama kartu berpindah, sisa halaman tidak ikut dipudarkan.
+      const root = document.documentElement;
+      root.setAttribute('data-pindah', '');
       const move = document.startViewTransition(() => {
         update();
         name('task-pindah');
       });
       // Perpindahan berikutnya melewati animasi ini; itu wajar, bukan galat.
       move.ready.catch(() => {});
-      move.finished.finally(() => name(''));
+      move.finished.finally(() => {
+        name('');
+        root.removeAttribute('data-pindah');
+      });
     }
 
     const filtered = () => [phaseFilter, featureFilter, groupFilter, priorityFilter].filter(Boolean).length;
@@ -1971,7 +2041,7 @@
       el('div', {class: 'toolbar'}, el('div', {class: 'controls', role: 'group', 'aria-label': 'Tampilan task'}, views),
         el('div', {class: 'controls'},
           readOnly ? null : button('Tambah task', () => taskForm(null), {id: 'add-task'}),
-          canPrompt ? button('Prompt fase ' + M.phases[promptPhase], () => showPrompt({phase: promptPhase}, 'Prompt fase ' + M.phases[promptPhase])) : null,
+          canPrompt ? button('Prompt ' + shortPhase(plan, promptPhase).toLowerCase(), () => showPrompt({phase: promptPhase}, 'Prompt ' + M.phaseLabel(plan, promptPhase))) : null,
           next ? button('Lanjutkan task', () => {
             const task = M.nextTask(plan);
             if (task) continueTask(task);
@@ -1996,15 +2066,22 @@
     const feature = plan.features.find(f => f.id === task.feature);
     const sub = feature.subfeatures?.find(entry => entry.id === task.subfeature);
     dialogReturn = 'open-' + task.id;
-    showDialog('Detail task', el('h3', {}, task.title),
-      el('dl', {class: 'facts'}, el('dt', {}, 'Fase'), el('dd', {}, M.phases[task.phase]),
-        el('dt', {}, 'Fitur'), el('dd', {}, feature.name, el('small', {}, feature.description)),
-        sub ? [el('dt', {}, 'Subfitur'), el('dd', {}, sub.name, el('small', {}, sub.description))] : null,
+    // Membuka pendahulu dari sini tetap mengembalikan fokus ke kartu task itu.
+    const before = (task.after ?? []).map(id => plan.tasks.find(entry => entry.id === id)).filter(Boolean);
+    showDialog('Detail task', el('h3', {class: 'task-name'}, task.title), task.description ? prose(task.description) : null,
+      el('h3', {}, 'Kriteria selesai'), el('ul', {class: 'checks'}, M.criteria(plan, task).map(text => el('li', {}, text))),
+      before.length ? [el('h3', {}, 'Dikerjakan setelah'), el('ul', {class: 'task-links', id: 'task-before'}, before.map(entry =>
+        el('li', {'data-status': entry.status}, button(entry.title, () => showTask(entry), {class: 'link'}), el('small', {}, M.statuses[entry.status]))))] : null,
+      el('dl', {class: 'facts'},
         el('dt', {}, 'Status'), el('dd', {}, readOnly ? M.statuses[task.status]
           : taskSelect('status', task, {'aria-label': 'Status task'}, () => refreshTasks?.())),
         el('dt', {}, 'Prioritas'), el('dd', {}, readOnly ? M.priorities[M.priorityOf(task)]
-          : taskSelect('priority', task, {'aria-label': 'Prioritas task'}, () => refreshTasks?.()))),
-      el('h3', {}, 'Kriteria selesai'), el('ul', {}, M.criteria(task).map(text => el('li', {}, text))),
+          : taskSelect('priority', task, {'aria-label': 'Prioritas task'}, () => refreshTasks?.())),
+        el('dt', {}, 'Fase'), el('dd', {}, M.phaseLabel(plan, task.phase)),
+        el('dt', {}, 'Fitur'), el('dd', {}, feature.name, el('small', {}, feature.description)),
+        sub ? [el('dt', {}, 'Subfitur'), el('dd', {}, sub.name, el('small', {}, sub.description))] : null,
+        task.layer == null ? null : [el('dt', {}, 'Jenis'), el('dd', {}, M.layers[task.layer])],
+        task.size == null ? null : [el('dt', {}, 'Ukuran'), el('dd', {}, M.sizes[task.size] + ', ' + M.sizeNotes[task.size])]),
       el('div', {class: 'menu-actions'}, button('Pratinjau prompt task', () => showPrompt({task: task.id}, 'Prompt task'), {class: 'accent'}),
         readOnly ? null : [button('Ubah task', () => taskForm(task), {id: 'edit-task'}), button('Hapus task', () => confirmRemoveTask(task), {class: 'danger'})]));
   }
@@ -2037,12 +2114,20 @@
     }
     const feature = choice('task-feature', plan.features.map(f => option(f.name, f.id)), task?.feature ?? (featureFilter || plan.features[0].id), () => showSubfeatures(''));
     showSubfeatures(task?.subfeature ?? (groupFilter.startsWith('s:') ? groupFilter.slice(2) : ''));
-    const phaseField = choice('task-phase', M.phases.map(option), String(task?.phase ?? (phaseFilter || 2)));
+    const phaseField = choice('task-phase', M.phaseNames(plan).map((_, index) => option(M.phaseLabel(plan, index), index)), String(task?.phase ?? (phaseFilter || M.activePhase(plan))));
+    const description = el('textarea', {id: 'task-description', rows: 3, maxlength: M.detailLimit});
+    description.value = task?.description ?? '';
+    const criteria = el('textarea', {id: 'task-criteria', rows: 4, 'aria-describedby': 'criteria-hint'});
+    criteria.value = (task?.acceptance ?? []).join('\n');
+    const layer = choice('task-layer', [option('Belum ditentukan', ''), M.layers.map(option)], String(task?.layer ?? ''));
+    const size = choice('task-size', [option('Belum ditentukan', ''), M.sizes.map((name, index) => option(name + ', ' + M.sizeNotes[index], index))], String(task?.size ?? ''));
     const priority = choice('task-priority', M.priorities.map(option), String(task ? M.priorityOf(task) : priorityFilter || 1));
     const form = el('form', {class: 'task-form', id: 'task-form', novalidate: '', onsubmit: event => {
       event.preventDefault();
       if (item !== project) return;
-      const values = {title: title.value, feature: feature.value, subfeature: subfeature.value, phase: Number(phaseField.value), priority: Number(priority.value)};
+      const values = {title: title.value, feature: feature.value, subfeature: subfeature.value, phase: Number(phaseField.value), priority: Number(priority.value),
+        description: description.value, acceptance: criteria.value.split('\n'),
+        layer: layer.value === '' ? null : Number(layer.value), size: size.value === '' ? null : Number(size.value)};
       let saved = task;
       error.textContent = editPlan(next => { saved = task ? M.editTask(next, task.id, values) : M.addTask(next, values); });
       if (error.textContent) {
@@ -2055,11 +2140,20 @@
       dialogReturn = 'open-' + saved.id;
       renderView();
       dialog.close();
-      notify(task ? 'Task diperbarui.' : 'Task ditambahkan ke ' + M.phases[saved.phase] + '.');
+      // plan masih isi sebelum disimpan, jadi pergeseran fase task lain terlihat dari sini.
+      const phases = new Map(plan.tasks.map(t => [t.id, t.phase]));
+      const followed = item.plan.tasks.filter(t => t.id !== saved.id && phases.has(t.id) && phases.get(t.id) !== t.phase).length;
+      notify(!task ? 'Task ditambahkan ke ' + M.phaseLabel(plan, saved.phase) + '.' : 'Task diperbarui.' +
+        (followed ? ' ' + followed + ' task yang menunggunya ikut pindah ke ' + M.phaseLabel(plan, saved.phase) + '.' : ''));
     }}, el('div', {class: 'field'}, el('label', {for: 'task-title'}, 'Judul'), title),
+    el('div', {class: 'field'}, el('label', {for: 'task-description'}, 'Deskripsi'), description),
+    el('div', {class: 'field'}, el('label', {for: 'task-criteria'}, 'Kriteria selesai'), criteria,
+      el('small', {id: 'criteria-hint'}, 'Satu kriteria per baris. Kosongkan untuk memakai kriteria bawaan.')),
     el('div', {class: 'form-grid'}, el('div', {class: 'field'}, el('label', {for: 'task-feature'}, 'Fitur'), feature), subfield,
       el('div', {class: 'field'}, el('label', {for: 'task-phase'}, 'Fase'), phaseField),
-      el('div', {class: 'field'}, el('label', {for: 'task-priority'}, 'Prioritas'), priority)), error,
+      el('div', {class: 'field'}, el('label', {for: 'task-priority'}, 'Prioritas'), priority),
+      el('div', {class: 'field'}, el('label', {for: 'task-layer'}, 'Jenis'), layer),
+      el('div', {class: 'field'}, el('label', {for: 'task-size'}, 'Ukuran'), size)), error,
     el('div', {class: 'menu-actions end'}, button('Batal', () => dialog.close()),
       el('button', {type: 'submit', class: 'accent', id: 'task-save'}, task ? 'Simpan task' : 'Tambah task')));
     dialogReturn = task ? 'open-' + task.id : 'add-task';
@@ -2123,109 +2217,17 @@
     el('div', {class: 'menu-actions'}, button('Salin prompt', () => copy(text), {class: 'accent'}), size));
   }
 
-  function mock(plan, index) {
-    const page = plan.pages[index];
-    const f = plan.features;
-    const rows = f.slice(index % f.length).concat(f).slice(0, 3);
-    const sampleNames = [
-      ['Omzet hari ini', 'Omzet bulan ini', 'Transaksi'],
-      ['Tanggal penjualan', 'Kanal penjualan', 'Nominal'],
-      ['Tokopedia', 'Shopee', 'Toko offline']
-    ];
-    const sampleLabels = plan.source === 'contoh' ? sampleNames[index] : undefined;
-    const labels = sampleLabels ?? rows.map(item => item.name);
-    const metricValues = sampleLabels ? ['Rp 1,24 jt', 'Rp 24,8 jt', '18'] : ['12', '08', '04'];
-    const metrics = labels.map((label, i) => el('span', {}, label, el('strong', {}, metricValues[i])));
-    const bars = [30, 57, 43, 72, 61, 87, 77].map(height => el('i', {style: 'height:' + height + '%'}));
-    let content;
-    if (index === 0) content = [
-      el('span', {class: 'mock-metrics'}, metrics),
-      el('span', {class: 'mock-chart', 'aria-hidden': 'true'}, bars)
-    ];
-    else if (index % 2 === 1) content = [
-      ...labels.map(label => el('span', {class: 'mock-field'}, label, el('span', {class: 'mock-input'}))),
-      el('span', {class: 'mock-cta'}, 'Simpan')
-    ];
-    else content = [
-      el('span', {class: 'mock-cta'}, 'Filter'),
-      ...labels.map((label, i) => el('span', {class: 'mock-row'}, label,
-        el('span', {}, sampleLabels ? ['Rp 840.000', 'Rp 260.000', 'Rp 140.000'][i] : metricValues[i])))
-    ];
-    return el('span', {class: 'mock'}, el('span', {class: 'mock-top'},
-      el('span', {class: 'mock-dots', 'aria-hidden': 'true'}, '● ● ●'), plan.title),
-    el('span', {class: 'mock-body'}, el('strong', {}, page), content, el('small', {}, 'Data ilustrasi')));
-  }
-
-  function design(plan) {
-    const views = ['kartu', 'kanvas'].map(name => button(name === 'kartu' ? 'Kartu' : 'Kanvas', () => {
-      designView = name;
-      renderView();
-      $('design-' + name).focus();
-    }, {id: 'design-' + name, 'aria-pressed': String(designView === name)}));
-    const board = designView === 'kanvas' ? mockBoard(plan) : null;
-    return el('section', {}, heading('Desain', 'Pilih mockup untuk melihat tata letak dalam ukuran lebih besar.'),
-      el('div', {class: 'toolbar'}, el('div', {class: 'controls', role: 'group', 'aria-label': 'Tampilan desain'}, views), board?.bar),
-      board ? board.viewport : el('ul', {class: 'pages'}, plan.pages.map((page, index) => el('li', {}, button([
-        el('span', {class: 'page-sheet', 'aria-hidden': 'true'}, mock(plan, index)), el('strong', {}, page)],
-      () => showMockup(plan, index), {'aria-label': 'Perbesar mockup ' + page})))));
-  }
-
-  // Semua mockup berdampingan dalam satu kanvas.
-  function mockBoard(plan) {
-    const columns = plan.pages.length === 4 ? 2 : Math.min(3, plan.pages.length);
-    const tile = {width: 330, height: 300};
-    const [pad, stepX, stepY] = [20, tile.width + 28, tile.height + 28];
-    const surface = zoomSurface({key: 'desain', id: 'design-viewport', name: 'kanvas desain', title: 'Kanvas semua mockup',
-      width: pad * 2 + columns * stepX - 28, height: pad * 2 + Math.ceil(plan.pages.length / columns) * stepY - 28,
-      content: plan.pages.map((page, index) => button([el('strong', {}, (index + 1) + '. ' + page), mock(plan, index)], () => showMockup(plan, index),
-        {class: 'mock-tile', 'aria-label': 'Buka mockup ' + page,
-          style: box({...tile, x: pad + index % columns * stepX, y: pad + Math.floor(index / columns) * stepY})}))});
-    afterRender = surface.start;
-    return surface;
-  }
-
-  function showMockup(plan, index) {
-    let scale = 100;
-    const canvas = el('div', {class: 'zoom-canvas'});
-    const viewport = el('div', {class: 'zoom-viewport', tabindex: 0, 'aria-label': 'Pratinjau mockup'}, canvas);
-    const zoomLabel = el('output', {'aria-live': 'polite'});
-    const picker = el('select', {id: 'mock-page', onchange: () => {
-      index = Number(picker.value);
-      renderMockup();
-    }}, plan.pages.map(option));
-    picker.value = index;
-    const minus = button('−', () => adjustZoom(-25), {'aria-label': 'Perkecil mockup'});
-    const plus = button('+', () => adjustZoom(25), {'aria-label': 'Perbesar mockup'});
-
-    function adjustZoom(step) {
-      scale = Math.min(200, Math.max(50, scale + step));
-      canvas.style.width = scale + '%';
-      canvas.style.fontSize = scale + '%';
-      zoomLabel.textContent = scale + '%';
-      minus.disabled = scale === 50;
-      plus.disabled = scale === 200;
-      if (step < 0 && minus.disabled) plus.focus();
-      if (step > 0 && plus.disabled) minus.focus();
-    }
-
-    function renderMockup() {
-      canvas.replaceChildren(mock(plan, index));
-      viewport.scrollTo(0, 0);
-    }
-
-    showDialog('Pratinjau desain', el('div', {class: 'controls zoom-controls'},
-      el('label', {for: 'mock-page'}, 'Halaman'), picker, minus, zoomLabel, plus), viewport);
-    renderMockup();
-    adjustZoom(0);
-  }
-
   function showDialog(title, ...children) {
     clearAstraInput();
     dialogCleanup?.();
     dialogCleanup = null;
     $('dialog-title').textContent = title;
-    $('dialog-body').replaceChildren(...children);
-    if (!dialog.open) dialog.showModal();
+    $('dialog-body').replaceChildren(...children.flat(3).filter(Boolean));
+    if (!dialog.open) {
+      // Kabar dari aksi sebelumnya sudah lewat; jangan menutupi judul dialog yang baru dibuka.
+      if (!storageConflict) $('notice').hidden = true;
+      dialog.showModal();
+    }
     // Isi baru selalu dimulai dari judul, juga saat dialog yang sama berganti isi.
     dialog.scrollTop = 0;
     if (!$('notice').hidden) placeNotice();
@@ -2359,8 +2361,10 @@
     const plan = project.plan;
     if (!plan) return;
     showDialog('Unduh plan', el('div', {class: 'choices'},
-      choice('Markdown PRD', 'Satu berkas PRD.md untuk dibaca atau ditempel ke dokumen lain.', () => download(M.markdown(plan), 'PRD.md', 'text/markdown;charset=utf-8')),
-      choice('ZIP PRD, fitur, task, desain & roadmap', 'Berkas terpisah per bagian dan per fitur, ditambah tasks.json untuk alat lain.', () => {
+      [['PRD', 'PRD.md', 'Tujuh bagian, termasuk skema data.'], ['Roadmap', 'roadmap.md', 'Tujuan, syarat selesai, dan fitur tiap fase.'],
+        ['Task', 'task.md', 'Semua task dengan deskripsi, kriteria selesai, dan urutannya.']].map(([name, file, note]) =>
+        choice('Markdown ' + name, note, () => download(name === 'PRD' ? M.markdown(plan) : M.bundleFiles(plan)[file], file, 'text/markdown;charset=utf-8'))),
+      choice('ZIP semua dokumen', 'Ringkasan, PRD, roadmap, task, satu berkas per fitur, dan tasks.json untuk alat lain.', () => {
         try {
           if (typeof globalThis.makeZip !== 'function') throw new Error('zip.js belum tersedia.');
           const zip = globalThis.makeZip(M.bundleFiles(plan));

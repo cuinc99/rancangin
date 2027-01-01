@@ -1,6 +1,8 @@
 import {bookingProfile, profiles, shop, templates} from './contoh.ts';
-import type {FeatureSpec, PlanSpec, Step, SubfeatureGroup, SubfeatureSpec} from './contoh.ts';
-import type {DataSchema, Feature, Plan, PlanSource, Prd, Project, ReadyProject, SchemaTable, StatusTransition, Task} from './types.ts';
+import type {FeatureSpec, PlanSpec, SubfeatureGroup, SubfeatureSpec} from './contoh.ts';
+import {alignPhases, breakLoops, detailFor, layerOf, layers, sizeNotes, sizes, standardRoadmap, standardTasks} from './pekerjaan.ts';
+import {schemaText} from './skema.ts';
+import type {DataSchema, Feature, Phase, Plan, PlanSource, Prd, Project, ReadyProject, SchemaTable, StatusTransition, Task} from './types.ts';
 
 export type * from './types.ts';
 
@@ -32,6 +34,11 @@ export interface TaskInput {
   subfeature?: string;
   phase: number;
   priority: number;
+  /** Bidang rinci yang tidak dikirim dibiarkan; yang dikirim kosong dihapus. */
+  description?: string;
+  acceptance?: string[];
+  layer?: number | null;
+  size?: number | null;
 }
 
 export type NodeType = 'root' | 'feature' | 'group';
@@ -44,7 +51,6 @@ export interface DiagramNode {
   detail: string;
   fields?: string[];
   feature?: string;
-  page?: number;
   x: number;
   y: number;
   width: number;
@@ -115,10 +121,23 @@ interface PromptParts {
   note?: string;
 }
 
-type PromptTask = Record<string, string>;
+type PromptTask = Record<string, string | string[]>;
 
 const sections = ['Ikhtisar', 'Kebutuhan', 'Fitur utama', 'Alur pengguna', 'Arsitektur', 'Skema data', 'Teknologi'];
-const phases = ['Perencanaan', 'Prototipe', 'Implementasi'];
+// Fase plan lama yang belum punya roadmap sendiri. Urutannya format penyimpanan.
+const phases = ['Perencanaan', 'Rancangan', 'Implementasi'];
+const legacyRoadmap: Phase[] = [
+  {name: phases[0]!, goal: 'Aturan, data, dan kasus gagal tiap fitur disepakati sebelum dibangun.',
+    exit: ['Keputusan, aturan data, dan kasus gagal tertulis serta sesuai dengan PRD.', 'Asumsi yang belum pasti ditandai untuk dikonfirmasi.']},
+  {name: phases[1]!, goal: 'Alur tiap fitur jelas dari awal sampai akhir, termasuk keadaan kosong dan kesalahan.',
+    exit: ['Alur dapat dicoba dari awal sampai akhir, termasuk keadaan kosong dan kesalahan.', 'Tampilan dapat dipakai di layar sempit dan dengan keyboard.']},
+  {name: phases[2]!, goal: 'Semua fitur dibangun, diuji, dan siap dipakai.',
+    exit: ['Masukan valid berhasil dan masukan tidak valid menampilkan pesan spesifik.', 'Perilaku baru dilindungi tes dan tes yang sudah ada tetap lolos.']}
+];
+const roadmapOf = (plan: Pick<Plan, 'roadmap'>): Phase[] => plan.roadmap ?? legacyRoadmap;
+const phaseNames = (plan: Pick<Plan, 'roadmap'>): string[] => roadmapOf(plan).map(item => item.name);
+// Nama fase plan baru adalah hasil, jadi nomornya ikut ditulis agar urutannya terbaca.
+const phaseLabel = (plan: Pick<Plan, 'roadmap'>, phase: number): string => plan.roadmap ? 'Fase ' + (phase + 1) + ': ' + phaseNames(plan)[phase] : phases[phase]!;
 // Urutan adalah format penyimpanan: Selesai tetap 2, status baru hanya boleh ditambahkan di akhir.
 const statuses = ['Belum mulai', 'Dikerjakan', 'Selesai', 'Gagal'];
 const DONE = 2;
@@ -141,14 +160,23 @@ const questions: [label: string, question: string, hint: string][] = [
 ];
 const question = (index: number): string => 'Pertanyaan ' + (index + 1) + ' dari ' + questions.length + ': ' + questions[index]![1];
 const clarification = question(0) + '\nJawab satu per satu. Gunakan satu kiriman untuk setiap pertanyaan, atau tulis “pakai asumsi” untuk melewati pertanyaan yang tersisa.';
-const architecture = 'Pisahkan antarmuka, aturan aplikasi, dan penyimpanan. Alur utama memvalidasi data sebelum menyimpan perubahan.';
-const technology = 'Mulai dengan antarmuka web responsif dan penyimpanan sesuai kebutuhan produk. Tentukan kebutuhan sinkronisasi sebelum memilih backend.';
-const acceptance = 'Alur utama selesai dengan data valid. Input tidak valid menampilkan pesan spesifik. Perubahan yang disimpan tetap tersedia setelah halaman dimuat ulang.';
+const architecture = '• Antarmuka: menampilkan data dan mengirim masukan. Tidak menyimpan aturan bisnis.\n' +
+  '• Aturan aplikasi: memeriksa hak akses dan isi masukan sebelum data berubah.\n• Penyimpanan: satu sumber data yang menjaga relasi dan keunikan.\n\n' +
+  'Aliran data: masukan dikirim dari layar → aturan aplikasi memeriksanya → perubahan disimpan → layar membaca ulang hasilnya.';
+const technology = '• Antarmuka: web responsif dengan kerangka yang sudah dikuasai tim.\n• Data: database relasional bila catatan saling terhubung.\n' +
+  '• Uji otomatis: tes unit untuk aturan bisnis dan satu tes browser untuk alur utama.\n\n' +
+  'Keputusan yang masih terbuka: kebutuhan sinkronisasi, tempat hosting, dan jadwal cadangan data.';
+// Dipakai saat membuka plan format pertama, yang belum punya dua bagian ini.
+const oldArchitecture = 'Pisahkan antarmuka, aturan aplikasi, dan penyimpanan. Alur utama memvalidasi data sebelum menyimpan perubahan.';
+const oldTechnology = 'Mulai dengan antarmuka web responsif dan penyimpanan sesuai kebutuhan produk. Tentukan kebutuhan sinkronisasi sebelum memilih backend.';
+const acceptance = ['Alur utama selesai dengan data valid.', 'Masukan tidak valid menampilkan pesan spesifik di dekat kolomnya.',
+  'Perubahan yang disimpan tetap ada setelah halaman dimuat ulang.', 'Pengguna tanpa hak akses tidak bisa membaca atau mengubah data.'];
 const cut = (value: string, width: number): string => value.slice(0, width).replace(/[\uD800-\uDBFF]$/, '');
 const ideaLimit = 8000;
 // Cukup untuk 20 fitur dengan deskripsi terpanjang, jadi isi PRD tidak pernah dipotong agar muat.
 const sectionLimit = 100000;
 const joinPrd = (first: string, second: string): string => cut(first, sectionLimit - 2 - second.length) + '\n\n' + second;
+const points = (title: string, items: string[]): string => title + ':\n' + items.map(item => '• ' + item).join('\n');
 const id = (): string => (typeof crypto === 'undefined' ? undefined : crypto.randomUUID?.()) ?? Date.now().toString(36) + Math.random().toString(36).slice(2);
 const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 const isText = (value: unknown, max = 4000): value is string => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
@@ -157,12 +185,10 @@ const textList = (value: unknown, max: number, width: number): value is string[]
 type Unchecked = any;
 const list = (value: unknown, min: number, max: number, validate: (item: Unchecked) => unknown): boolean => Array.isArray(value) && value.length >= min && value.length <= max && value.every(validate);
 
-// Task pertama subfitur masuk Perencanaan, kedua Prototipe, sisanya Implementasi.
 function detailedFeatures(features: FeatureSpec[], subfeatures: SubfeatureSpec[][]): FeatureSpec[] {
   return features.map(([name, description], index) => {
-    const steps: Step[] = [];
-    const groups = subfeatures[index]!.map(([title, detail, tasks]): SubfeatureGroup => [title, detail, tasks.map((task, step) =>
-      steps.push([task, Math.min(step, 2)]) - 1)]);
+    const steps: string[] = [];
+    const groups = subfeatures[index]!.map(([title, detail, tasks]): SubfeatureGroup => [title, detail, tasks.map(task => steps.push(task) - 1)]);
     return [name, description, steps, groups];
   });
 }
@@ -170,10 +196,10 @@ function detailedFeatures(features: FeatureSpec[], subfeatures: SubfeatureSpec[]
 function template(slug: string): ReadyProject | null {
   const item = Object.hasOwn(templates, slug) ? templates[slug] : undefined;
   if (!item) return null;
-  const {title, idea, audience, priority, subfeatures} = item;
+  const {title, idea, audience, priority, subfeatures, roadmap} = item;
   const [, pages, features] = profiles.find(([pattern]) => pattern.test(idea))!;
   return {id: 'template-' + slug, title, idea, answers: '1. ' + audience + '\n2. ' + priority,
-    plan: build({title, summary: idea, audience, priority, pages, features: detailedFeatures(features, subfeatures)}, 'offline'),
+    plan: build({title, summary: idea, audience, priority, pages, roadmap, features: detailedFeatures(features, subfeatures)}, 'offline'),
     messages: [
       {role: 'user', text: idea},
       {role: 'assistant', text: 'Ini contoh plan offline untuk ' + title + '. Pengguna utama: ' + audience + '. Prioritas pertama: ' + priority + '. Duplikasi plan ini untuk mengubahnya sesuai kebutuhanmu.'}
@@ -189,39 +215,58 @@ function featureSection(features: Feature[]): string {
   return detailed.length <= sectionLimit ? detailed : lines.join('\n');
 }
 
-const defaultSteps = (name: string): Step[] => [
-  'Definisikan data, aturan, dan skenario gagal untuk ' + name,
-  'Rancang alur dan keadaan kosong untuk ' + name,
-  'Implementasikan alur utama ' + name,
-  'Uji alur utama dan pemulihan kesalahan untuk ' + name
-];
+const sentence = (value: string): string => /[.!?…]$/.test(value.trim()) ? value.trim() : value.trim() + '.';
 
 function build(spec: PlanSpec, source: PlanSource): Plan {
   const features: Feature[] = spec.features.map(([name, description, , groups], index) => ({id: 'f' + index, name, description,
     ...(groups ? {subfeatures: groups.map(([title, detail], order) => ({id: 's' + index + '-' + order, name: title, description: detail}))} : {})}));
-  const tasks = spec.features.flatMap(([name, , steps, groups], index) =>
-    (steps ?? defaultSteps(name)).map((entry, step) => {
-      const [title, phase] = Array.isArray(entry) ? entry
-        : [entry, step < (steps ? 2 : 1) ? 0 : step < (steps ? 4 : 2) ? 1 : 2];
-      const group = groups ? groups.findIndex(([, , members]) => members.includes(step)) : -1;
-      return {id: 't' + index + '-' + step, feature: features[index]!.id, title, phase, status: 0,
-        ...(group < 0 ? {} : {subfeature: features[index]!.subfeatures![group]!.id})};
-    })
-  );
-  return {
-    title: spec.title, summary: spec.summary, source, version: 1, prdSchema: 2, features, tasks, pages: spec.pages,
-    prd: [
-      joinPrd(spec.summary + '\nPengguna utama: ' + cut(spec.audience, 600) + '.',
-        'Prioritas pertama: ' + cut(spec.priority, 600) + '.\nMetrik: ukur waktu menyelesaikan alur utama dan catat hambatan.'),
-      'Sediakan akses keyboard, tata letak responsif, validasi input, pesan kesalahan, dan keadaan kosong.' +
-        (spec.limit ? '\n\nBatasan versi pertama: ' + spec.limit : '') + '\n\nKriteria penerimaan: ' + acceptance,
-      featureSection(features),
-      spec.pages.join(' → ') + '. Pengguna dapat kembali tanpa kehilangan data yang sudah disimpan.',
+  const standard = standardRoadmap(features, spec.pages);
+  const roadmap = spec.roadmap ? spec.roadmap.map(({name, goal, exit}): Phase => ({name, goal, exit: exit.slice()})) : standard.roadmap;
+  const owner = spec.roadmap ? features.map((_, index) => Math.max(0, spec.roadmap!.findIndex(item => item.features.includes(index)))) : standard.owner;
+  const tasks = features.flatMap((feature, index): Task[] => {
+    const [, , steps, groups] = spec.features[index]!;
+    const memberOf = (step: number) => groups ? groups.findIndex(([, , members]) => members.includes(step)) : -1;
+    const base = (step: number, title: string) => {
+      const sub = feature.subfeatures?.[memberOf(step)];
+      return {id: 't' + index + '-' + step, title, feature: feature.id, phase: owner[index]!, status: 0, ...(sub ? {subfeature: sub.id} : {})};
+    };
+    const detailed = spec.tasks?.[index];
+    if (detailed) return detailed.map(([title, layer, size, description, criteria, after, priority], step) => ({...base(step, title), layer, size, description,
+      acceptance: criteria.slice(), ...(after?.length ? {after: after.slice()} : {}), ...(priority == null || priority === NORMAL ? {} : {priority})}));
+    const drafts = steps ? steps.map((title, step) => {
+      const sub = feature.subfeatures?.[memberOf(step)];
+      return {title, ...detailFor(title, sub?.name ?? feature.name, sub?.description ?? feature.description)};
+    }) : standardTasks(feature.name, feature.description);
+    // Tanpa urutan yang ditulis, tiap task menunggu task sebelumnya di kelompok yang sama.
+    return drafts.map(({title, ...detail}, step) => ({...base(step, title), ...detail,
+      ...(step > 0 && memberOf(step - 1) === memberOf(step) ? {after: ['t' + index + '-' + (step - 1)]} : {})}));
+  });
+  alignPhases(tasks);
+  const plan: Plan = {title: spec.title, summary: spec.summary, source, version: 1, prdSchema: 2, features, tasks, roadmap, pages: spec.pages,
+    ...(spec.schema ? {schema: cleanSchema(spec.schema)} : {}), prd: spec.prd ? spec.prd.slice() as Prd : [
+      joinPrd(spec.summary + '\nPengguna utama: ' + sentence(cut(spec.audience, 600)),
+        ['Prioritas pertama: ' + sentence(cut(spec.priority, 600)),
+          points('Tujuan', ['Pengguna utama menyelesaikan prioritas pertama tanpa bantuan.', 'Data yang sama tidak dicatat di dua tempat.', 'Kesalahan bisa diperbaiki tanpa kehilangan riwayat.']),
+          points('Ukuran keberhasilan', ['Persentase pengguna yang menyelesaikan alur utama tanpa bantuan. Target: [ISI].',
+            'Waktu dari ' + spec.pages[0] + ' sampai ' + spec.pages.at(-1) + '. Target: [ISI].', 'Kesalahan data yang perlu dikoreksi tiap minggu. Target: [ISI].']),
+          points('Asumsi yang perlu dikonfirmasi', ['Ganti setiap [ISI] dengan angka yang disepakati sebelum fase pertama dimulai.',
+            'Peran dan hak akses di luar pengguna utama belum dirinci.'])].join('\n\n')),
+      [points('Kebutuhan fungsional', features.map((f, index) => 'KF-' + (index + 1) + ' ' + f.name + ': ' + f.description)),
+        points('Kebutuhan nonfungsional', ['Semua aksi bisa dijalankan dengan keyboard dan fokusnya terlihat.', 'Tata letak terbaca mulai lebar 360 px.',
+          'Hak akses dan isi masukan diperiksa di server.', 'Halaman utama siap dipakai dalam [ISI] detik pada jaringan seluler.']),
+        ...(spec.limit ? ['Batasan versi pertama: ' + spec.limit] : []),
+        points('Kriteria penerimaan', acceptance)].join('\n\n'),
+      '',
+      spec.pages.join(' → ') + '. Pengguna dapat kembali tanpa kehilangan data yang sudah disimpan.\n\n' +
+        points('Yang terjadi di tiap langkah', spec.pages.map((page, index) => page + ': ' + (index === 0 ? 'titik masuk, menampilkan keadaan terbaru dan langkah berikutnya.'
+          : index === spec.pages.length - 1 ? 'memastikan hasilnya tersimpan dan bisa ditinjau lagi.' : 'masukan diperiksa sebelum lanjut, dan isian tetap ada bila gagal.'))),
       architecture,
       'Entitas utama: ' + features.map(f => f.name).join(', ') + '. Setiap catatan memiliki ID, waktu pembuatan, dan aturan validasi sesuai tugas terkait.',
       technology
-    ]
-  };
+    ]};
+  plan.prd[2] = featureSection(features);
+  if (plan.schema) plan.prd[5] = schemaText(plan.schema);
+  return plan;
 }
 
 function offline(idea: string, answers = '', feedback = '', previous?: Plan | null): Plan {
@@ -244,13 +289,17 @@ function offline(idea: string, answers = '', feedback = '', previous?: Plan | nu
     if (removed) {
       plan.features = plan.features.filter(f => f.id !== removed.id);
       plan.tasks = plan.tasks.filter(t => t.feature !== removed.id);
+      dropMissing(plan.tasks);
     }
     if (canAdd) {
       const name = addedName;
       const patch = build({title, summary: plan.summary, audience: audience || 'pengguna utama', priority: focus, pages: plan.pages, features: [[name, 'Rancang dan uji alur ' + name + ' untuk pengguna utama.']]}, 'offline');
       const feature = id();
+      const ids = new Map(patch.tasks.map(task => [task.id, id()]));
       plan.features.push({...patch.features[0]!, id: feature});
-      plan.tasks.push(...patch.tasks.map(task => ({...task, id: id(), feature})));
+      // Fitur tambahan masuk fase terakhir. Plan lama memakai fase menurut jenis pekerjaannya.
+      plan.tasks.push(...patch.tasks.map(task => ({...task, id: ids.get(task.id)!, feature,
+        phase: plan.roadmap ? plan.roadmap.length - 1 : task.layer === 1 ? 0 : task.layer === 3 ? 1 : 2, ...(task.after ? {after: task.after.map(before => ids.get(before)!)} : {})})));
     }
     const revisionHeading = 'Kriteria penerimaan revisi: ';
     const requirements = plan.prd[1].split('\n\n' + revisionHeading)[0]!;
@@ -261,7 +310,7 @@ function offline(idea: string, answers = '', feedback = '', previous?: Plan | nu
     if (canAdd || removed) {
       plan.prd[2] = featureSection(plan.features);
     }
-    if (plan.tasks.length < 1000) plan.tasks.push({id: id(), title: 'Tinjau revisi: ' + feedback.slice(0, 270), feature: plan.features[0]!.id, phase: 2, status: 0});
+    if (plan.tasks.length < 1000) plan.tasks.push({id: id(), title: 'Tinjau revisi: ' + cut(feedback, 270), feature: plan.features[0]!.id, phase: roadmapOf(plan).length - 1, status: 0});
     plan.version += 1;
     plan.source = 'offline';
     return plan;
@@ -272,14 +321,28 @@ function offline(idea: string, answers = '', feedback = '', previous?: Plan | nu
     ['Kelola aktivitas', 'Buat dan perbarui catatan yang dibutuhkan dalam alur ' + title + '.'],
     ['Pencarian riwayat', 'Temukan catatan sebelumnya dan buka detailnya.']
   ];
-  if (priority) features.push(['Prioritas pengguna', 'Utamakan kebutuhan berikut pada alur utama: ' + priority.slice(0, 500)]);
-  return build({title, summary: idea.trim(), audience: audience || 'pengguna yang menjalankan alur utama', priority: focus, pages, features, limit}, 'offline');
+  // Ditaruh paling depan agar masuk fase pertama.
+  if (priority && !known) features.unshift(['Prioritas pengguna', 'Utamakan kebutuhan berikut pada alur utama: ' + cut(priority, 500)]);
+  return build({title, summary: idea.trim(), audience: audience || 'pengguna yang menjalankan alur utama', priority: focus, pages, features, limit, ...(known ? {roadmap: known.roadmap} : {})}, 'offline');
 }
+
+/** Buang pendahulu yang tasknya sudah tidak ada. */
+function dropMissing(tasks: Task[]): void {
+  const ids = new Set(tasks.map(task => task.id));
+  for (const task of tasks) {
+    const after = task.after?.filter(before => ids.has(before) && before !== task.id);
+    if (after?.length) task.after = after;
+    else delete task.after;
+  }
+}
+
+const optionIn = (value: unknown, options: string[]): boolean => value == null || (Number.isInteger(value) && (value as number) >= 0 && (value as number) < options.length);
 
 function validPlan(p: Unchecked): p is Plan {
   if (!p || !isText(p.title, 100) || !isText(p.summary, ideaLimit) || !['contoh', 'offline', 'ai'].includes(p.source) ||
       !Number.isSafeInteger(p.version) || p.version < 1 || !textList(p.pages, 8, 100) ||
       !textList(p.prd, 7, sectionLimit) || p.prd.length !== 7 || (p.schema != null && !validSchema(p.schema)) ||
+      (p.roadmap != null && !list(p.roadmap, 1, 8, item => item && isText(item.name, 150) && isText(item.goal) && list(item.exit, 0, 20, value => isText(value, 1000)))) ||
       !list(p.features, 1, 20, f => f && isText(f.id, 80) && isText(f.name, 150) && isText(f.description) &&
         (f.subfeatures == null || list(f.subfeatures, 0, 12, item => item && isText(item.id, 80) &&
           isText(item.name, 150) && isText(item.description, 2000))))) return false;
@@ -287,14 +350,17 @@ function validPlan(p: Unchecked): p is Plan {
   const subfeatureIds = p.features.flatMap((f: Feature) => (f.subfeatures || []).map(item => item.id));
   return featureIds.size === p.features.length && new Set(subfeatureIds).size === subfeatureIds.length &&
     list(p.tasks, 1, maxTasks, t => t && isText(t.id, 80) && featureIds.has(t.feature) && isText(t.title, 300) &&
-      Number.isInteger(t.phase) && t.phase >= 0 && t.phase < phases.length &&
+      Number.isInteger(t.phase) && t.phase >= 0 && t.phase < roadmapOf(p).length &&
       Number.isInteger(t.status) && t.status >= 0 && t.status < statuses.length &&
-      (t.priority == null || (Number.isInteger(t.priority) && t.priority >= 0 && t.priority < priorities.length)) &&
+      optionIn(t.priority, priorities) && optionIn(t.layer, layers) && optionIn(t.size, sizes) &&
+      (t.description == null || isText(t.description)) && (t.acceptance == null || list(t.acceptance, 0, 20, value => isText(value, 1000))) &&
+      (t.after == null || list(t.after, 0, 50, value => isText(value, 80))) &&
       (t.subfeature == null || isText(t.subfeature, 80))) &&
     new Set(p.tasks.map((t: Task) => t.id)).size === p.tasks.length;
 }
 
-function cleanPlan(p: unknown): Plan {
+/** Salinan yang hanya memuat isi yang dikenal. loops berisi ketergantungan berputar yang dilepas dari salinan itu. */
+function tidyPlan(p: unknown): {plan: Plan; loops: {task: Task; before: Task}[]} {
   if (!validPlan(p)) throw new Error('Format plan tidak valid.');
   const {title, summary, source, version, pages, prd} = p;
   // Referensi subfitur yang tidak cocok dengan fiturnya dibuang; task tetap dipertahankan.
@@ -302,16 +368,26 @@ function cleanPlan(p: unknown): Plan {
   const ordered: Prd = p.prdSchema === 2 ? prd.slice() as Prd : [
     joinPrd(prd[0], prd[1]),
     joinPrd(prd[2], 'Kriteria penerimaan: ' + prd[6]),
-    prd[3], prd[4], architecture, prd[5], technology
+    prd[3], prd[4], oldArchitecture, prd[5], oldTechnology
   ];
-  return {title, summary, source, ...(source === 'ai' && p.provider && ['sandbase', 'astra'].includes(p.provider) ? {provider: p.provider} : {}), version, prdSchema: 2, pages: pages.slice(), prd: ordered,
+  const ids = new Set(p.tasks.map(task => task.id));
+  const plan: Plan = {title, summary, source, ...(source === 'ai' && p.provider && ['sandbase', 'astra'].includes(p.provider) ? {provider: p.provider} : {}), version, prdSchema: 2, pages: pages.slice(), prd: ordered,
     ...(p.schema ? {schema: cleanSchema(p.schema)} : {}),
+    ...(p.roadmap ? {roadmap: p.roadmap.map(({name, goal, exit}) => ({name, goal, exit: exit.slice()}))} : {}),
     features: p.features.map(({id, name, description, subfeatures}) => ({id, name, description,
       ...(subfeatures?.length ? {subfeatures: subfeatures.map(item => ({id: item.id, name: item.name, description: item.description}))} : {})})),
-    tasks: p.tasks.map(({id, title, feature, phase, status, subfeature, priority}) => ({id, title, feature, phase, status,
-      ...(subfeature != null && owners.get(subfeature) === feature ? {subfeature} : {}),
-      ...(priority != null && priority !== NORMAL ? {priority} : {})}))};
+    tasks: p.tasks.map(({id, title, feature, phase, status, subfeature, priority, description, acceptance, layer, size, after}) => {
+      const known = after?.filter(before => before !== id && ids.has(before));
+      return {id, title, feature, phase, status,
+        ...(subfeature != null && owners.get(subfeature) === feature ? {subfeature} : {}),
+        ...(priority != null && priority !== NORMAL ? {priority} : {}),
+        ...(description ? {description} : {}), ...(acceptance?.length ? {acceptance: acceptance.slice()} : {}),
+        ...(layer == null ? {} : {layer}), ...(size == null ? {} : {size}), ...(known?.length ? {after: known} : {})};
+    })};
+  return {plan, loops: breakLoops(plan.tasks)};
 }
+
+const cleanPlan = (p: unknown): Plan => tidyPlan(p).plan;
 
 function validProject(p: Unchecked): p is Project {
   return p && isText(p.id, 80) && isText(p.title, 100) && typeof p.idea === 'string' && p.idea.length <= ideaLimit &&
@@ -340,7 +416,7 @@ function fromIdeaHash(hash: string): Project | null {
   const fields = new URLSearchParams(hash.slice(1));
   const idea = cut((fields.get('idea') || '').trim(), ideaLimit).trimEnd();
   if (!idea) return null;
-  return {...fresh(), idea, designFirst: fields.get('mode') === 'design',
+  return {...fresh(), idea,
     messages: [{role: 'user', text: idea}, {role: 'assistant', text: clarification}]};
 }
 
@@ -363,9 +439,11 @@ function fromExchange(raw: string): ReadyProject {
   if (raw.length > exchangeLimit) throw new Error('Berkas plan terlalu besar.');
   const data = JSON.parse(raw);
   if (data?.format !== 'rancang-1' || !isText(data.title, 100)) throw new Error('Format salinan tidak dikenal.');
-  const plan = cleanPlan(data.plan);
+  const {plan, loops} = tidyPlan(data.plan);
   plan.title = data.title;
-  return {...fresh(), title: data.title, idea: plan.summary, plan};
+  return {...fresh(), title: data.title, idea: plan.summary, plan, messages: loops.length ? [{role: 'assistant', text: cut(
+    'Ada task yang saling menunggu di salinan ini, jadi tidak satu pun bisa dimulai. Ketergantungan berikut dilepas:\n' +
+    loops.map(({task, before}) => '• “' + task.title + '” tidak lagi menunggu “' + before.title + '”').join('\n'), 4000)}] : []};
 }
 
 const columnKeys = ['', 'PK', 'FK', 'UK'];
@@ -450,15 +528,31 @@ function markdown(plan: Plan): string {
   return ['# ' + literal(plan.title), ...sections.map((section, index) => '## ' + section + '\n\n' + sectionMarkdown(plan, index))].join('\n\n') + '\n';
 }
 
+/** Nama singkat task di dokumen, menurut urutannya di plan. */
+const taskCodes = (plan: Plan): Map<string, string> => new Map(plan.tasks.map((task, index) => [task.id, 'T-' + String(index + 1).padStart(3, '0')]));
+
+// Satu task sebagai butir checklist. Baris pertama memuat identitasnya, sisanya isi yang dikerjakan.
+function taskMarkdown(plan: Plan, task: Task, codes: Map<string, string>): string {
+  const line = (value: string) => literal(value.replace(/\s+/g, ' ').trim());
+  const facts = [task.layer == null ? '' : layers[task.layer]!, task.size == null ? '' : 'ukuran ' + sizes[task.size]!.toLowerCase(),
+    priorityOf(task) === NORMAL ? '' : 'prioritas ' + priorities[priorityOf(task)]].filter(Boolean);
+  return ['- [' + (task.status === DONE ? 'x' : ' ') + '] **' + codes.get(task.id) + '** ' + line(task.title) + (facts.length ? ' (' + facts.join(', ') + ')' : '') + ', ' + statuses[task.status],
+    ...(task.description ? ['  - ' + line(task.description)] : []),
+    ...(task.acceptance?.length ? ['  - Selesai bila:', ...task.acceptance.map(item => '    - ' + line(item))] : []),
+    ...(task.after?.length ? ['  - Dikerjakan setelah: ' + task.after.map(before => codes.get(before)).filter(Boolean).join(', ')] : [])].join('\n');
+}
+
 function exportFiles(plan: Plan): Record<string, string> {
+  const codes = taskCodes(plan);
   return {
     'PRD.md': markdown(plan),
     'fitur.md': '# Fitur\n\n' + plan.features.map(f => '## ' + literal(f.name) + '\n\n' + literal(f.description) +
       (f.subfeatures?.length ? '\n\n' + f.subfeatures.map(item => '- ' + literal(item.name) + ': ' + literal(item.description)).join('\n') : '')).join('\n\n') + '\n',
-    'task.md': '# Task\n\n' + phases.map((phase, index) => '## ' + phase + '\n\n' +
-      plan.tasks.filter(t => t.phase === index).map(t => '- [' + (t.status === 2 ? 'x' : ' ') + '] ' +
-        literal(t.title) + ' · ' + literal(plan.features.find(f => f.id === t.feature)!.name) +
-        (priorityOf(t) === NORMAL ? '' : ' · Prioritas ' + priorities[priorityOf(t)]) + ' · ' + statuses[t.status]).join('\n')).join('\n\n') + '\n'
+    'task.md': '# Task\n\n' + roadmapOf(plan).map((_, phase) => '## ' + literal(phaseLabel(plan, phase)) + '\n\n' +
+      (plan.features.flatMap(f => {
+        const tasks = plan.tasks.filter(t => t.phase === phase && t.feature === f.id);
+        return tasks.length ? ['### ' + literal(f.name) + '\n\n' + tasks.map(t => taskMarkdown(plan, t, codes)).join('\n')] : [];
+      }).join('\n\n') || 'Belum ada task di fase ini.')).join('\n\n') + '\n'
   };
 }
 
@@ -504,7 +598,7 @@ function groups(plan: Plan, featureId: string): TaskGroup[] {
   if (!feature) return [];
   const tasks = plan.tasks.filter(t => t.feature === featureId);
   if (!feature.subfeatures?.length) {
-    return phases.map((name, phase) => ({key: 'p:' + featureId + ':' + phase, name, derived: true,
+    return phaseNames(plan).map((name, phase) => ({key: 'p:' + featureId + ':' + phase, name, derived: true,
       description: 'Pekerjaan fase ' + name + ' untuk ' + feature.name + '.', tasks: tasks.filter(t => t.phase === phase)}))
       .filter(group => group.tasks.length);
   }
@@ -524,7 +618,7 @@ function filterTasks(plan: Plan, {query = '', phase = '', feature = '', group = 
   return plan.tasks.filter(t => {
     if ((phase !== '' && Number(phase) !== t.phase) || (feature && feature !== t.feature) || (members && !members.has(t.id)) ||
       (priority !== '' && Number(priority) !== priorityOf(t))) return false;
-    const text = searchable([t.title, labels.get(t.feature), subLabels.get(t.subfeature ?? '') || ''].join(' '));
+    const text = searchable([t.title, t.description ?? '', labels.get(t.feature), subLabels.get(t.subfeature ?? '') || ''].join(' '));
     return words.every(word => text.includes(word));
   });
 }
@@ -561,20 +655,36 @@ function setStatuses(plan: Plan, ids: Iterable<string>, status: number): Change[
 
 
 const titleLimit = 300;
+const detailLimit = 2000;
 // Pesan galat dari sini ditampilkan apa adanya di formulir.
-function taskWriter(plan: Plan, {title, feature, subfeature, phase, priority}: TaskInput) {
+function taskWriter(plan: Plan, {title, feature, subfeature, phase, priority, description, acceptance, layer, size}: TaskInput) {
   const name = title.replace(/\s+/g, ' ').trim();
   if (!name) throw new Error('Judul task belum diisi.');
   if (name.length > titleLimit) throw new Error('Judul task kelebihan ' + (name.length - titleLimit) + ' karakter dari batas ' + titleLimit + '.');
   const owner = plan.features.find(f => f.id === feature);
   if (!owner) throw new Error('Fitur task tidak ditemukan.');
-  if (!Number.isInteger(phase) || phase < 0 || phase >= phases.length) throw new Error('Fase task tidak valid.');
+  if (!Number.isInteger(phase) || phase < 0 || phase >= roadmapOf(plan).length) throw new Error('Fase task tidak valid.');
+  const detail = description?.replace(/\r\n?/g, '\n').trim();
+  if (detail && detail.length > detailLimit) throw new Error('Deskripsi task kelebihan ' + (detail.length - detailLimit) + ' karakter dari batas ' + detailLimit + '.');
+  const criteria = acceptance?.map(item => item.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (criteria && criteria.length > 20) throw new Error('Kriteria selesai paling banyak 20 baris.');
+  if (criteria?.some(item => item.length > 1000)) throw new Error('Satu kriteria selesai paling panjang 1000 karakter.');
+  if (!optionIn(layer, layers) || !optionIn(size, sizes)) throw new Error('Jenis pekerjaan atau ukuran task tidak valid.');
   const member = owner.subfeatures?.some(item => item.id === subfeature) ? subfeature : undefined;
   return (task: Task) => {
     setPriority(task, priority);
     Object.assign(task, {title: name, feature, phase});
     if (member == null) delete task.subfeature;
     else task.subfeature = member;
+    const assign = <K extends 'description' | 'acceptance' | 'layer' | 'size'>(key: K, sent: boolean, value: Task[K] | null | undefined) => {
+      if (!sent) return;
+      if (value == null || (typeof value !== 'number' && !value.length)) delete task[key];
+      else task[key] = value as Task[K];
+    };
+    assign('description', description !== undefined, detail);
+    assign('acceptance', acceptance !== undefined, criteria);
+    assign('layer', layer !== undefined, layer);
+    assign('size', size !== undefined, size);
   };
 }
 function addTask(plan: Plan, input: TaskInput): Task {
@@ -584,10 +694,23 @@ function addTask(plan: Plan, input: TaskInput): Task {
   plan.tasks.push(task);
   return task;
 }
+/** Task yang menunggu task ini ikut digeser bila fasenya jadi lebih awal dari pendahulunya. */
 function editTask(plan: Plan, taskId: string, input: TaskInput): Task {
   const task = plan.tasks.find(t => t.id === taskId);
   if (!task) throw new Error('Task tidak ditemukan.');
-  taskWriter(plan, input)(task);
+  const write = taskWriter(plan, input);
+  const late = input.phase < task.phase && blockers(plan, task).find(before => before.phase > input.phase);
+  if (late) throw new Error('Task ini menunggu “' + late.title + '” di ' + phaseLabel(plan, late.phase) + '. Pilih fase itu atau sesudahnya, atau pindahkan “' + late.title + '” lebih dulu.');
+  const moved = input.phase > task.phase && task.status !== DONE;
+  write(task);
+  if (moved) {
+    const queue = [task];
+    for (const before of queue) for (const next of plan.tasks) {
+      if (next.phase >= before.phase || next.status === DONE || !next.after?.includes(before.id)) continue;
+      next.phase = before.phase;
+      queue.push(next);
+    }
+  }
   return task;
 }
 function removeTask(plan: Plan, taskId: string): void {
@@ -595,6 +718,7 @@ function removeTask(plan: Plan, taskId: string): void {
   // Plan tanpa task tidak lolos validPlan, jadi task terakhir dipertahankan.
   if (plan.tasks.length === 1) throw new Error('Plan perlu minimal satu task. Ubah task ini, atau tambah task lain dulu.');
   plan.tasks = plan.tasks.filter(t => t.id !== taskId);
+  dropMissing(plan.tasks);
 }
 
 /** Mengganti isi satu bagian PRD. Skema data terstruktur hanya berubah lewat revisi. */
@@ -607,8 +731,24 @@ function editSection(plan: Plan, index: number, text: string): void {
   plan.prd[index] = value;
 }
 
+/** Pendahulu yang belum selesai. */
+function blockers(plan: Plan, task: Task): Task[] {
+  return task.after?.length ? plan.tasks.filter(t => task.after!.includes(t.id) && t.status !== DONE) : [];
+}
+
+// Task yang bisa dimulai sekarang, dari fase paling awal yang punya. Di dalam fase itu prioritas Utama didahulukan.
+// Ketergantungan tidak pernah berputar (lihat breakLoops), jadi selama ada yang belum selesai selalu ada yang siap.
 function nextTask(plan: Plan): Task | null {
-  return phases.map((_, phase) => plan.tasks.find(t => t.phase === phase && t.status !== DONE)).find(Boolean) || null;
+  const ready = plan.tasks.filter(t => t.status !== DONE && !blockers(plan, t).length);
+  const phase = Math.min(...ready.map(t => t.phase));
+  const first = ready.filter(t => t.phase === phase);
+  return first.find(t => priorityOf(t) === 0) ?? first[0] ?? null;
+}
+
+/** Fase yang sedang berjalan: fase pertama yang tasknya belum selesai semua. */
+function activePhase(plan: Plan): number {
+  const open = plan.tasks.filter(t => t.status !== DONE).map(t => t.phase);
+  return open.length ? Math.min(...open) : roadmapOf(plan).length - 1;
 }
 
 const same = (value: string): string => value.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -635,17 +775,48 @@ function pairBy<T extends {id?: string}>(before: T[], after: T[], oldKey: (item:
   return {pairs: [...matches], removed: before.filter(item => !matches.has(item)), added: after.filter(item => !used.has(item))};
 }
 
-function pairTasks(before: Plan, after: Plan) {
-  const keyFor = (plan: Plan) => {
-    const names = new Map(plan.features.map(f => [f.id, same(f.name)]));
-    return (task: Task) => JSON.stringify([names.get(task.feature), same(task.title)]);
+// Task yang sama punya fitur, subfitur, dan judul yang sama. Judul yang sama di subfitur lain adalah pekerjaan lain.
+// Bila salah satu plan tidak mencatat subfiturnya, judul di fitur yang sama cukup selama hanya ada satu calon.
+// Bila calonnya meragukan, yang dipasangkan hanya yang status dan prioritasnya sudah sama, jadi progres tidak pernah ditebak.
+function pairTasks(before: Plan, after: Plan): {pairs: [Task, Task][]; removed: Task[]; added: Task[]} {
+  type Key = (task: Task) => string;
+  const keysFor = (plan: Plan) => {
+    const names = new Map(plan.features.flatMap(f => [f, ...f.subfeatures ?? []]).map(item => [item.id, same(item.name)]));
+    const part: Key = task => names.get(task.subfeature ?? '') ?? '';
+    const exact: Key = task => JSON.stringify([names.get(task.feature), part(task), same(task.title)]);
+    return {part, exact, whole: (task => exact(task) + JSON.stringify([task.description ?? '', task.acceptance ?? []])) as Key,
+      loose: (task => JSON.stringify([names.get(task.feature), same(task.title)])) as Key};
   };
-  return pairBy(before.tasks, after.tasks, keyFor(before), keyFor(after));
+  const [old, now] = [keysFor(before), keysFor(after)];
+  const pairs: [Task, Task][] = [];
+  let [removed, added] = [before.tasks, after.tasks];
+  const match = (kind: 'whole' | 'exact' | 'loose', most: number, ours: (task: Task) => boolean, theirs: (task: Task) => boolean) => {
+    // Dihitung dari seluruh plan, bukan dari sisanya, karena pasangan sebelumnya bisa jadi hanya kembarannya.
+    const [left, right] = [Map.groupBy(before.tasks, old[kind]), Map.groupBy(after.tasks, now[kind])];
+    const keyed = (key: Key): Key => task => {
+      const [a, b] = [left.get(key(task))?.length ?? 0, right.get(key(task))?.length ?? 0];
+      return key(task) + (a === b && a <= most ? '' : task.status + '/' + priorityOf(task));
+    };
+    const found = pairBy(removed.filter(ours), added.filter(theirs), keyed(old[kind]), keyed(now[kind])).pairs;
+    const used = new Set(found.flat());
+    pairs.push(...found);
+    removed = removed.filter(task => !used.has(task));
+    added = added.filter(task => !used.has(task));
+  };
+  const any = () => true;
+  // Di antara judul kembar, yang isinya juga sama didahulukan sebelum ID ikut menentukan.
+  match('whole', Infinity, any, any);
+  match('exact', Infinity, any, any);
+  // Lebih dulu task baru tanpa subfitur, lalu task lama tanpa subfitur. Dua subfitur yang berbeda tidak pernah dipasangkan.
+  match('loose', 1, any, task => !now.part(task));
+  match('loose', 1, task => !old.part(task), any);
+  const order = new Map(before.tasks.map((task, index) => [task, index]));
+  return {pairs: pairs.sort(([a], [b]) => order.get(a)! - order.get(b)!), removed, added};
 }
 
-// Bawa status dan prioritas task yang fitur dan judulnya tetap ada di plan baru.
+// Bawa status dan prioritas task yang fitur, subfitur, dan judulnya tetap ada di plan baru.
 // Task lama yang sudah disentuh tetapi tidak punya pasangan ikut disalin selama fiturnya masih ada,
-// tanpa subfitur karena padanannya tidak bisa dipastikan.
+// beserta subfiturnya bila subfitur dengan nama yang sama juga masih ada.
 function carryProgress(before: Plan, after: Plan): Plan {
   const {pairs, removed} = pairTasks(before, after);
   for (const [old, now] of pairs) {
@@ -653,13 +824,18 @@ function carryProgress(before: Plan, after: Plan): Plan {
     if (now.priority == null) setPriority(now, priorityOf(old));
   }
   const owners = new Map(pairBy(before.features, after.features, f => same(f.name)).pairs.map(([old, now]) => [old.id, now.id]));
+  const parts = new Map(pairBy(before.features, after.features, f => same(f.name)).pairs.flatMap(([old, now]) =>
+    pairBy(old.subfeatures ?? [], now.subfeatures ?? [], item => same(item.name)).pairs.map(([a, b]): [string, string] => [a.id, b.id])));
   const kept = removed.filter(t => owners.has(t.feature) && (t.status !== 0 || priorityOf(t) !== NORMAL));
   const ids = new Set(after.tasks.map(t => t.id));
   let number = 0;
   // Bila batas task tidak cukup, yang berstatus didahulukan.
   for (const old of [...kept.filter(t => t.status !== 0), ...kept.filter(t => t.status === 0)].slice(0, Math.max(0, maxTasks - after.tasks.length))) {
     while (ids.has('lama-' + number)) number++;
-    const task: Task = {id: 'lama-' + number++, title: old.title, feature: owners.get(old.feature)!, phase: old.phase, status: old.status};
+    const {description, acceptance: criteria, layer, size} = old;
+    const subfeature = parts.get(old.subfeature ?? '');
+    const task: Task = {id: 'lama-' + number++, title: old.title, feature: owners.get(old.feature)!, phase: Math.min(old.phase, roadmapOf(after).length - 1), status: old.status,
+      ...(subfeature ? {subfeature} : {}), ...(description ? {description} : {}), ...(criteria?.length ? {acceptance: criteria.slice()} : {}), ...(layer == null ? {} : {layer}), ...(size == null ? {} : {size})};
     setPriority(task, priorityOf(old));
     after.tasks.push(task);
   }
@@ -674,6 +850,9 @@ function compareText(before: string, after: string): {removed: string[]; added: 
     : {removed: [before], added: [after]};
 }
 
+const roadmapText = (plan: Plan): string => roadmapOf(plan).map((item, phase) =>
+  [phaseLabel(plan, phase), 'Tujuan: ' + item.goal, ...item.exit.map(value => '• ' + value)].join('\n')).join('\n\n');
+
 // Perbedaan dua plan untuk ditinjau sebelum revisi diterapkan. Kedua plan tidak diubah.
 function comparePlans(before: Plan, after: Plan) {
   const names = (items: {name: string}[]) => items.map(item => item.name).join(', ');
@@ -682,7 +861,8 @@ function comparePlans(before: Plan, after: Plan) {
     const features = new Map(plan.features.map(f => [f.id, f.name]));
     const subfeatures = new Map(plan.features.flatMap(f => (f.subfeatures || []).map(item => [item.id, item.name])));
     return (task: Task) => ({title: task.title, feature: features.get(task.feature)!, subfeature: subfeatures.get(task.subfeature ?? '') || 'tidak ada',
-      phase: phases[task.phase]!, priority: priorities[priorityOf(task)]!, status: statuses[task.status]!});
+      phase: phaseNames(plan)[task.phase]!, priority: priorities[priorityOf(task)]!, status: statuses[task.status]!,
+      layer: layers[task.layer ?? -1] ?? 'belum ditentukan', size: sizes[task.size ?? -1] ?? 'belum ditentukan'});
   };
   const oldTask = describe(before);
   const newTask = describe(after);
@@ -702,13 +882,27 @@ function comparePlans(before: Plan, after: Plan) {
     })};
 
   const taskPairs = pairTasks(before, after);
+  // Task pasangannya bisa memakai ID baru, jadi pendahulu dibandingkan lewat pasangannya.
+  const renamed = new Map(taskPairs.pairs.map(([old, now]) => [old.id, now.id]));
+  const waitChange = (old: Task, now: Task) => {
+    const [from, to] = [old.after ?? [], now.after ?? []];
+    if (from.length === to.length && from.every(id => to.includes(renamed.get(id) ?? ''))) return [];
+    const write = (label: (task: ReturnType<typeof oldTask>) => string) => ([[before, from, oldTask], [after, to, newTask]] as const)
+      .map(([plan, ids, describe]) => plan.tasks.filter(t => ids.includes(t.id)).map(t => label(describe(t))).join(', ') || 'tidak ada') as [string, string];
+    const titles = write(task => task.title);
+    // Judul yang kebetulan sama dibedakan dengan tempatnya.
+    return change('Dikerjakan setelah', ...(titles[0] === titles[1] ? write(task => task.title + ' (' + task.feature + ', subfitur ' + task.subfeature + ')') : titles));
+  };
   const tasks = {before: before.tasks.length, after: after.tasks.length,
     added: taskPairs.added.map(newTask), removed: taskPairs.removed.map(oldTask),
     changed: taskPairs.pairs.flatMap(([a, b]) => {
       const old = oldTask(a);
       const now = newTask(b);
       const notes = [...change('Judul', old.title, now.title), ...change('Fase', old.phase, now.phase),
-        ...change('Subfitur', old.subfeature, now.subfeature), ...change('Prioritas', old.priority, now.priority), ...change('Status', old.status, now.status)];
+        ...change('Subfitur', old.subfeature, now.subfeature), ...change('Prioritas', old.priority, now.priority), ...change('Status', old.status, now.status),
+        ...change('Jenis', old.layer, now.layer), ...change('Ukuran', old.size, now.size), ...waitChange(a, b),
+        ...((a.description ?? '') === (b.description ?? '') ? [] : ['Deskripsi ditulis ulang']),
+        ...((a.acceptance ?? []).join('\n') === (b.acceptance ?? []).join('\n') ? [] : ['Kriteria selesai berubah'])];
       return notes.length ? [{...now, notes}] : [];
     })};
   const started = before.tasks.filter(t => t.status !== 0);
@@ -722,7 +916,8 @@ function comparePlans(before: Plan, after: Plan) {
     reordered: order.some((position, index) => index > 0 && position < order[index - 1]!)};
 
   const texts: [name: string, old: string, now: string][] = [['Ringkasan plan', before.summary, after.summary],
-    ...sections.map((name, index): [string, string, string] => [name, before.prd[index]!, after.prd[index]!])];
+    ...sections.map((name, index): [string, string, string] => [name, before.prd[index]!, after.prd[index]!]),
+    ['Roadmap', roadmapText(before), roadmapText(after)]];
   const prd = texts
     .flatMap(([name, old, now]) => old === now ? [] : [{name, ...compareText(old, now)}]);
   return {version: [before.version, after.version], features, tasks, progress, pages, prd};
@@ -740,14 +935,15 @@ function phaseState(plan: Plan, phase: number) {
   return progressOf(plan.tasks.filter(t => t.phase === phase), plan.tasks.every(t => t.phase >= phase || t.status === DONE));
 }
 
-// Tahap produk berbeda dari fase task: PRD yang sudah ada berarti perencanaan selesai, dan mockup bukan syarat implementasi.
-function productStages(plan: Plan) {
+// Tiga dokumen plan beserta keadaannya, untuk halaman Ringkasan.
+function planDocuments(plan: Plan) {
   const work = progressOf(plan.tasks, true);
+  const phase = activePhase(plan);
+  const count = roadmapOf(plan).length;
   return [
-    {key: 'prd', name: 'Perencanaan', label: 'Selesai', note: 'PRD versi ' + plan.version},
-    {key: 'desain', name: 'Prototipe', label: 'Opsional', note: plan.pages.length + ' mockup'},
-    {key: 'task', name: 'Implementasi', label: work.label, note: work.done + '/' + work.total + ' task selesai' +
-      (work.failed ? ', ' + work.failed + ' gagal' : '')}
+    {key: 'prd', name: 'PRD', label: 'Siap dibaca', note: 'Versi ' + plan.version + ', ' + sections.length + ' bagian'},
+    {key: 'roadmap', name: 'Roadmap', label: work.label === 'Selesai' ? 'Selesai' : 'Fase ' + (phase + 1) + ' dari ' + count, note: phaseNames(plan)[phase]!},
+    {key: 'task', name: 'Task', label: work.label, note: work.done + '/' + work.total + ' task selesai' + (work.failed ? ', ' + work.failed + ' gagal' : '')}
   ];
 }
 
@@ -846,11 +1042,8 @@ function diagrams(plan: Plan): Diagram[] {
   const steps = allSteps.slice(0, 12);
   const flowNodes: FlowNode[] = [
     {id: 'mulai', type: 'root', label: 'Mulai', note: 'Pengguna membuka aplikasi', detail: 'Pengguna utama: ' + audience + '.'},
-    ...steps.map((step, index): FlowNode => {
-      const page = plan.pages.indexOf(step);
-      return {id: 'langkah-' + index, type: 'feature', label: brief(step, 100), note: 'Langkah ' + (index + 1) + ' dari ' + steps.length,
-        detail: brief(step, 600), ...(page < 0 ? {} : {page})};
-    }),
+    ...steps.map((step, index): FlowNode => ({id: 'langkah-' + index, type: 'feature', label: brief(step, 100),
+      note: 'Langkah ' + (index + 1) + ' dari ' + steps.length, detail: brief(step, 600)})),
     {id: 'selesai', type: 'root', label: 'Selesai', note: 'Alur utama tuntas', detail: 'Alur utama selesai dari langkah pertama sampai terakhir.'}
   ];
   const flow = flowNodes.map((node, index): DiagramNode => {
@@ -927,12 +1120,10 @@ function roadmapLayout(plan: Plan): RoadmapLayout {
   return {width: columns[2][0] + columns[2][1] + pad, height: total, nodes: [root, ...nodes], edges};
 }
 
-function criteria(task: Pick<Task, 'phase'>): string[] {
-  return [
-    ['Keputusan, aturan data, dan kasus gagal tertulis serta sesuai dengan PRD.', 'Asumsi yang belum pasti ditandai untuk dikonfirmasi.'],
-    ['Alur dapat dicoba dari awal sampai akhir, termasuk keadaan kosong dan kesalahan.', 'Tampilan dapat dipakai di layar sempit dan dengan keyboard.'],
-    ['Masukan valid berhasil dan masukan tidak valid menampilkan pesan spesifik.', 'Perilaku baru dilindungi tes dan tes yang sudah ada tetap lolos.']
-  ][task.phase]!;
+/** Kriteria selesai task. Task tanpa kriteria sendiri memakai kriteria umum menurut fase lama atau jenis pekerjaannya. */
+function criteria(plan: Plan, task: Task): string[] {
+  if (task.acceptance?.length) return task.acceptance;
+  return plan.roadmap ? detailFor(task.title, '', '').acceptance : legacyRoadmap[task.phase]!.exit;
 }
 
 // Penyamaran pola umum, bukan jaminan: pengguna tetap diminta meninjau prompt.
@@ -953,9 +1144,10 @@ const promptModes = [
 ];
 const promptFocus = [
   'Cari dokumen, aturan data, dan keputusan yang sudah ada. Catat asumsi yang masih perlu dikonfirmasi.',
-  'Cari komponen, token desain, dan pola tampilan yang dapat dipakai ulang, termasuk keadaan kosong dan kesalahan.',
+  'Cari komponen, token tampilan, dan pola layar yang dapat dipakai ulang, termasuk keadaan kosong dan kesalahan.',
   'Telusuri alur data dan modul terkait. Temukan tes yang melindungi perilaku itu dan cara menjalankannya.'
 ];
+const focusFor = (plan: Plan, task: Task): string => promptFocus[!plan.roadmap ? task.phase : [0, 2, 2, 1, 2, 2, 2][task.layer ?? layerOf(task.title)]!]!;
 
 function promptStyle({agent = 'lainnya', mode = 'kerjakan'}: PromptOptions = {}) {
   const helper = promptAgents.find(item => item.id === agent);
@@ -1007,18 +1199,21 @@ function planPrompt(plan: Plan, options?: PromptOptions): string {
   const safe: Plan = {summary: '', source: plan.source, version: plan.version, pages: [], title: redact(title), prd: prd.map(redact) as Prd,
     features: features.map(f => ({...f, name: redact(f.name), description: redact(f.description),
       ...(f.subfeatures ? {subfeatures: f.subfeatures.map(item => ({...item, name: redact(item.name), description: redact(item.description)}))} : {})})),
-    tasks: tasks.map(t => ({...t, title: redact(t.title)}))};
-  const phase = nextTask(plan)?.phase ?? phases.length - 1;
+    ...(plan.roadmap ? {roadmap: plan.roadmap.map(({name, goal, exit}) => ({name: redact(name), goal: redact(goal), exit: exit.map(redact)}))} : {}),
+    tasks: tasks.map(t => ({...t, title: redact(t.title), ...(t.description ? {description: redact(t.description)} : {}), ...(t.acceptance ? {acceptance: t.acceptance.map(redact)} : {})}))};
+  const phase = activePhase(plan);
   return promptText(promptStyle(options), {
     prepare: 'seluruh plan', work: 'Kerjakan seluruh plan berikut di proyek ini, fase demi fase. Lewati task berstatus Selesai.',
-    focus: 'Mulai dari fase ' + phases[phase] + '. ' + promptFocus[phase]!,
+    focus: 'Mulai dari ' + phaseLabel(safe, phase).replace(/^Fase/, 'fase').replace(/^(?!fase)/, 'fase ') + '. ' + (plan.roadmap ? promptFocus[2]! : promptFocus[phase]!),
     // exportFiles mengubah < menjadi &lt;, jadi isi plan tidak dapat menutup blok data.
-    body: Object.values(exportFiles(safe)).join('\n').trimEnd(),
-    done: phases.flatMap((name, index) => criteria({phase: index}).map(item => name + ': ' + item))
+    body: [...Object.values(exportFiles(safe)), ...(safe.roadmap ? [roadmapMarkdown(safe)] : [])].join('\n').trimEnd(),
+    // Syarat fase berasal dari isi plan, jadi tetap di dalam blok data; di luar blok hanya kalimat tetap.
+    done: plan.roadmap ? ['Setiap task yang dikerjakan memenuhi “Selesai bila” miliknya.', 'Syarat selesai fase di Roadmap terpenuhi sebelum pindah ke fase berikutnya.',
+      'Perilaku baru dilindungi tes, dan tes yang sudah ada tetap lolos.'] : legacyRoadmap.flatMap(item => item.exit.map(text => item.name + ': ' + text))
   });
 }
 
-const promptLimit = 12000;
+const promptLimit = 20000;
 function agentPrompt(plan: Plan, target: PromptTarget, options?: PromptOptions): string {
   if (target.all) return planPrompt(plan, options);
   const style = promptStyle(options);
@@ -1032,23 +1227,33 @@ function agentPrompt(plan: Plan, target: PromptTarget, options?: PromptOptions):
     const feature = plan.features.find(f => f.id === t.feature)!;
     const sub = feature.subfeatures?.find(item => item.id === t.subfeature);
     return {id: t.id, judul: short(t.title, 300), fitur: short(feature.name, 150), ...(sub ? {subfitur: short(sub.name, 150)} : {}),
-      status: statuses[t.status]!, ...(priorityOf(t) === NORMAL ? {} : {prioritas: priorities[priorityOf(t)]!}), ...(single ? {deskripsiFitur: short(feature.description, 700),
+      status: statuses[t.status]!, ...(priorityOf(t) === NORMAL ? {} : {prioritas: priorities[priorityOf(t)]!}),
+      ...(t.layer == null ? {} : {jenis: layers[t.layer]!}), ...(t.size == null ? {} : {ukuran: sizes[t.size]! + ', ' + sizeNotes[t.size]!}),
+      ...(t.description ? {deskripsi: short(t.description, single ? 2000 : 500)} : {}),
+      ...(t.acceptance?.length ? {kriteriaSelesai: t.acceptance.slice(0, 8).map(item => short(item, 400))} : {}),
+      ...(t.after?.length ? {setelah: plan.tasks.filter(item => t.after!.includes(item.id)).slice(0, 8).map(item => short(item.title, 200) + ' (' + statuses[item.status] + ')')} : {}),
+      ...(single ? {deskripsiFitur: short(feature.description, 700),
         ...(sub ? {deskripsiSubfitur: short(sub.description, 500)} : {})} : {})};
   };
   const data: PromptTask = {
-    produk: short(plan.title, 100), ringkasan: short(plan.summary, 900), fase: phases[first.phase]!,
+    produk: short(plan.title, 100), ringkasan: short(plan.summary, 900), fase: short(phaseLabel(plan, first.phase), 170),
+    ...(plan.roadmap ? {tujuanFase: short(plan.roadmap[first.phase]!.goal, 600), syaratFase: plan.roadmap[first.phase]!.exit.slice(0, 8).map(item => short(item, 300))} : {}),
     kebutuhan: short(plan.prd[1], 1200), arsitektur: short(plan.prd[4], 500), teknologi: short(plan.prd[6], 500)
   };
   const listed: PromptTask[] = [];
+  // Nama fase dan kriteria berasal dari isi plan, jadi hanya disebut di dalam blok data. Di luar blok cukup nomor dan kalimat tetap.
+  const stage = plan.roadmap ? 'fase ' + (first.phase + 1) : 'fase ' + phases[first.phase];
+  const general = ['Semua “kriteriaSelesai” pada task di data plan terpenuhi dan sudah diperiksa.',
+    ...(single ? [] : ['“syaratFase” di data plan terpenuhi.']), 'Perilaku baru dilindungi tes, dan tes yang sudah ada tetap lolos.'];
   const compose = () => {
     const skipped = chosen.length - listed.length;
     return promptText(style, {
-      prepare: single ? 'satu task' : 'task fase ' + data.fase,
-      work: single ? 'Kerjakan satu task berikut di proyek ini.' : 'Kerjakan task fase ' + data.fase + ' berikut secara berurutan.',
-      focus: promptFocus[first.phase]!,
+      prepare: single ? 'satu task' : 'task ' + stage,
+      work: single ? 'Kerjakan satu task berikut di proyek ini.' : 'Kerjakan task ' + stage + ' berikut secara berurutan. Dahulukan task yang tercantum di “setelah”.',
+      focus: focusFor(plan, first),
       // Tanda < di-escape agar isi plan tidak dapat menutup blok data.
       body: JSON.stringify({...data, task: listed}, null, 2).replaceAll('<', '\\u003c'),
-      done: criteria(first),
+      done: plan.roadmap || first.acceptance?.length ? general : criteria(plan, first),
       note: skipped ? skipped + ' task lain pada fase ini tidak disertakan karena batas panjang prompt.' : ''
     });
   };
@@ -1060,54 +1265,74 @@ function agentPrompt(plan: Plan, target: PromptTarget, options?: PromptOptions):
     }
     // Isi yang penuh karakter ter-escape dapat melewati batas; ringkas konteksnya secara bertahap.
     for (let pass = 0; pass < 8 && compose().length > promptLimit; pass++) {
-      const owners: [PromptTask, string[]][] = [[data, ['ringkasan', 'kebutuhan', 'arsitektur', 'teknologi']],
-        [listed[0]!, ['deskripsiFitur', 'deskripsiSubfitur']]];
+      const owners: [PromptTask, string[]][] = [[data, ['ringkasan', 'kebutuhan', 'arsitektur', 'teknologi', 'tujuanFase', 'syaratFase']],
+        [listed[0]!, ['deskripsiFitur', 'deskripsiSubfitur', 'deskripsi', 'kriteriaSelesai', 'setelah']]];
       for (const [owner, keys] of owners) {
-        for (const key of keys) if (owner[key]) owner[key] = cut(owner[key], Math.floor(owner[key].length / 2));
+        for (const key of keys) {
+          const value = owner[key];
+          if (Array.isArray(value)) owner[key] = value.slice(0, Math.ceil(value.length / 2)).map(item => cut(item, Math.ceil(item.length / 2)));
+          else if (value) owner[key] = cut(value, Math.floor(value.length / 2));
+        }
       }
     }
   }
   return compose();
 }
 
-function bundleFiles(plan: Plan): Record<string, string> {
-  const line = (value: string) => literal(value.replace(/\s+/g, ' ').trim());
-  const design = '# Desain\n\nPanduan awal untuk ' + line(plan.title) + '. Mockup di Rancangin memakai data ilustrasi; sesuaikan dengan hasil uji pengguna.\n\n## Halaman\n\n' +
-    plan.pages.map((page, index) => (index + 1) + '. ' + line(page)).join('\n') +
-    '\n\n## Alur\n\n' + literal(plan.prd[3]!) + '\n\n## Komponen per fitur\n\n' +
-    plan.features.map(f => '### ' + line(f.name) + '\n\n' + line(f.description) +
-      (f.subfeatures?.length ? '\n\n' + f.subfeatures.map(item => '- ' + line(item.name) + ': ' + line(item.description)).join('\n') : '')).join('\n\n') +
-    '\n\n## Keadaan yang perlu dirancang\n\n- Memuat, kosong, berhasil, dan gagal\n- Masukan tidak valid dengan pesan di dekat kolom\n- Konfirmasi untuk tindakan yang sulit dibatalkan\n' +
-    '\n## Aksesibilitas dan responsif\n\n- Semua aksi dapat dijalankan dengan keyboard dan fokusnya terlihat\n- Informasi tidak hanya dibedakan dengan warna\n- Tata letak tetap terbaca pada lebar 360 px\n';
-  const roadmap = '# Roadmap\n\nTahap produk:\n\n' + productStages(plan).map(stage => '- ' + stage.name + ': ' + stage.label + ' · ' + stage.note).join('\n') +
-    '\n\nRincian berikut mengikuti fase task.\n\n' + phases.map((name, phase) => {
+const oneLine = (value: string): string => literal(value.replace(/\s+/g, ' ').trim());
+
+function roadmapMarkdown(plan: Plan): string {
+  return '# Roadmap\n\n' + roadmapOf(plan).map((item, phase) => {
     const state = phaseState(plan, phase);
-    const parts = plan.features.flatMap(f => {
-      const items = groups(plan, f.id).map(group => ({name: group.name, tasks: group.tasks.filter(t => t.phase === phase)}))
-        .filter(group => group.tasks.length);
-      return items.length ? ['### ' + line(f.name) + '\n\n' + items.map(group => '- ' + line(group.name) + ': ' +
-        group.tasks.filter(t => t.status === DONE).length + '/' + group.tasks.length + ' selesai').join('\n')] : [];
+    const rows = plan.features.flatMap(f => {
+      const tasks = plan.tasks.filter(t => t.phase === phase && t.feature === f.id);
+      return tasks.length ? ['| ' + [oneLine(f.name), String(tasks.length), String(tasks.filter(t => t.status === DONE).length),
+        String(tasks.filter(t => priorityOf(t) === 0).length)].join(' | ') + ' |'] : [];
     });
-    return '## ' + name + '\n\nStatus: ' + state.label + ' · ' + state.done + '/' + state.total + ' selesai' +
-      (parts.length ? '\n\n' + parts.join('\n\n') : '');
+    return ['## ' + oneLine(phaseLabel(plan, phase)), 'Status: ' + state.label + ', ' + state.done + '/' + state.total + ' task selesai', '**Tujuan.** ' + oneLine(item.goal),
+      ...(rows.length ? ['| Fitur | Task | Selesai | Prioritas utama |\n| --- | --- | --- | --- |\n' + rows.join('\n')] : []),
+      ...(item.exit.length ? ['Fase ini ditutup bila:\n\n' + item.exit.map(value => '- [' + (state.label === 'Selesai' ? 'x' : ' ') + '] ' + oneLine(value)).join('\n')] : [])].join('\n\n');
   }).join('\n\n') + '\n';
-  const tasks = JSON.stringify({format: 'rancang-tasks-1', title: plan.title, version: plan.version, phases, statuses, priorities,
+}
+
+// Halaman pembuka paket: cukup dibaca satu kali untuk tahu apa yang dibangun, urutannya, dan dokumen mana yang dibuka berikutnya.
+function summaryMarkdown(plan: Plan): string {
+  const next = nextTask(plan);
+  const work = progressOf(plan.tasks, true);
+  // Ikhtisar PRD biasanya sudah dimulai dengan ringkasan yang sama.
+  const opening = plan.prd[0]!.startsWith(plan.summary) ? plan.prd[0]! : plan.summary + '\n\n' + plan.prd[0]!;
+  return ['# ' + oneLine(plan.title), literal(opening), '## Keadaan', '- Versi plan: ' + plan.version + '\n- Kemajuan: ' + work.done + '/' + work.total + ' task selesai' +
+      (work.failed ? ', ' + work.failed + ' gagal' : '') + '\n- Fase berjalan: ' + oneLine(phaseLabel(plan, activePhase(plan))) + '\n- Task berikutnya: ' + (next ? oneLine(next.title) : 'semua task selesai'),
+    '## Roadmap singkat', roadmapOf(plan).map((item, phase) => (phase + 1) + '. **' + oneLine(item.name) + '**: ' + oneLine(item.goal)).join('\n'),
+    '## Fitur', '| Fitur | Cakupan | Task |\n| --- | --- | --- |\n' + plan.features.map(f => '| ' + [oneLine(f.name), oneLine(f.description), String(plan.tasks.filter(t => t.feature === f.id).length)].join(' | ') + ' |').join('\n'),
+    '## Halaman', plan.pages.map((page, index) => (index + 1) + '. ' + oneLine(page)).join('\n'),
+    '## Isi paket', '- `PRD.md`: kebutuhan, aturan, alur, arsitektur, dan skema data.\n- `roadmap.md`: tujuan dan syarat selesai tiap fase.\n- `task.md`: daftar kerja lengkap dengan kriteria selesai.\n' +
+      '- `fitur.md` dan folder `fitur/`: satu berkas per fitur untuk diberikan ke pelaksana atau agen coding.\n- `tasks.json`: data yang sama untuk diimpor ke alat lain.'].join('\n\n') + '\n';
+}
+
+function bundleFiles(plan: Plan): Record<string, string> {
+  const line = oneLine;
+  const codes = taskCodes(plan);
+  const names = phaseNames(plan);
+  const tasks = JSON.stringify({format: 'rancang-tasks-1', title: plan.title, version: plan.version, phases: names, statuses, priorities, layers, sizes,
+    roadmap: roadmapOf(plan).map(({name, goal, exit}) => ({name, goal, exit})),
     features: plan.features.map(f => ({id: f.id, name: f.name, subfeatures: (f.subfeatures || []).map(item => ({id: item.id, name: item.name}))})),
-    tasks: plan.tasks.map(t => ({id: t.id, title: t.title, feature: t.feature, subfeature: t.subfeature ?? null,
-      phase: phases[t.phase], status: statuses[t.status],
+    tasks: plan.tasks.map(t => ({id: t.id, code: codes.get(t.id), title: t.title, feature: t.feature, subfeature: t.subfeature ?? null,
+      phase: names[t.phase], status: statuses[t.status],
       // Tanpa kunci berarti Normal, sama seperti ekspor lama.
-      ...(priorityOf(t) === NORMAL ? {} : {priority: priorities[priorityOf(t)]})}))}, null, 2) + '\n';
+      ...(priorityOf(t) === NORMAL ? {} : {priority: priorities[priorityOf(t)]}),
+      ...(t.layer == null ? {} : {layer: layers[t.layer]}), ...(t.size == null ? {} : {size: sizes[t.size]}),
+      ...(t.description ? {description: t.description} : {}), acceptance: criteria(plan, t), ...(t.after?.length ? {after: t.after} : {})}))}, null, 2) + '\n';
   // Satu berkas per fitur, supaya agen coding cukup diberi bagian yang sedang dikerjakan.
   const perFeature = Object.fromEntries(plan.features.map((f, index) => {
     const slug = f.name.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '') || 'fitur';
     const sections = groups(plan, f.id).map(group => '## ' + line(group.name) + (group.description ? '\n\n' + line(group.description) : '') +
-      (group.tasks.length ? '\n\n' + group.tasks.map(t => '- [' + (t.status === DONE ? 'x' : ' ') + '] ' + line(t.title) + ' (' + phases[t.phase] +
-        (priorityOf(t) === NORMAL ? '' : ', prioritas ' + priorities[priorityOf(t)]) + ', ' + statuses[t.status] + ')').join('\n') : ''));
+      (group.tasks.length ? '\n\n' + group.tasks.map(t => taskMarkdown(plan, t, codes)).join('\n') : ''));
     const used = [...new Set(plan.tasks.filter(t => t.feature === f.id).map(t => t.phase))].sort();
-    return ['fitur/' + String(index + 1).padStart(2, '0') + '-' + slug + '.md', '# ' + line(f.name) + '\n\n' + line(f.description) + '\n\n' + sections.join('\n\n') +
-      (used.length ? '\n\n## Kriteria selesai\n\n' + used.flatMap(phase => criteria({phase}).map(item => '- ' + phases[phase] + ': ' + item)).join('\n') : '') + '\n'];
+    return ['fitur/' + String(index + 1).padStart(2, '0') + '-' + slug + '.md', '# ' + line(f.name) + '\n\n' + line(f.description) +
+      (used.length ? '\n\nDikerjakan di ' + used.map(phase => line(phaseLabel(plan, phase))).join('; ') + '.' : '') + '\n\n' + sections.join('\n\n') + '\n'];
   }));
-  return {...exportFiles(plan), ...perFeature, 'DESIGN.md': design, 'roadmap.md': roadmap, 'tasks.json': tasks};
+  return {'ringkasan.md': summaryMarkdown(plan), ...exportFiles(plan), 'roadmap.md': roadmapMarkdown(plan), ...perFeature, 'tasks.json': tasks};
 }
 
 const Model = {
@@ -1115,7 +1340,8 @@ const Model = {
   supportsPlanProvider: true, supportsAstra: true, supportsPlanSchema: true,
   templates: Object.entries(templates).map(([slug, item]) => ({slug, title: item.title})),
   ideaLimit, sectionMarkdown, transitionText, planDocument, keepSchema, sections, phases, statuses,
-  priorities, taskOrders, priorityOf, setPriority, setPriorities, sortTasks, productStages, diagrams,
+  priorities, layers, sizes, sizeNotes, taskOrders, priorityOf, setPriority, setPriorities, sortTasks, planDocuments, diagrams,
+  roadmapOf, phaseNames, phaseLabel, activePhase, blockers, detailLimit,
   questions, question, clarification, clarify, scopeLimit, safeScope, composeAnswers, scopeSummary,
   template, groups, filterTasks, setStatuses, addTask, editTask, removeTask, editSection, titleLimit, sectionLimit, exchangeLimit, nextTask, phaseState, roadmapLayout, criteria, carryProgress,
   comparePlans, agentPrompt, promptAgents, promptModes, promptLimit, bundleFiles, sample, fresh,

@@ -89,17 +89,13 @@ function wellFormed(text) {
   });
 }
 
-export function ideaHash(text, mode) {
+export function ideaHash(text) {
   var idea = wellFormed(text.trim());
   if (!idea || idea.length > MAX) return null;
-  return "#idea=" + encodeURIComponent(idea) + "&mode=" + (mode === "design" ? "design" : "chat");
+  return "#idea=" + encodeURIComponent(idea);
 }
 
 export function isWorkspaceHash(hash) {
   return hash === "#contoh" || hash.indexOf("#plan=") === 0 || hash.indexOf("#idea=") === 0 ||
     (hash.indexOf("#template=") === 0 && SLUGS.indexOf(hash.slice(10)) !== -1);
-}
-
-export function rupiah(value) {
-  return (value < 0 ? "−" : "") + "Rp" + String(Math.abs(value)).replace(/\B(?=(\d{3})+$)/g, ".");
 }

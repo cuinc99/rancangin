@@ -9,9 +9,38 @@ const html = read('index.html');
 const manifest = data => B.detectStack('package.json', JSON.stringify(data));
 
 test('beranda patuh CSP dan tanpa aset eksternal', () => {
-  assert.deepEqual([...html.matchAll(/<script\b[^>]*>/g)].map(m => m[0]), ['<script type="module" src="/src/client/beranda/beranda.js">']);
+  assert.deepEqual([...html.matchAll(/<script\b[^>]*>/g)].map(m => m[0]), ['<script src="/tema.js">', '<script type="module" src="/src/client/beranda/beranda.js">']);
   assert.doesNotMatch(html, /https?:\/\/|\son[a-z]+=|javascript:/i);
   for (const name of ['beranda.js', 'logika.js']) assert.doesNotMatch(read('src/client/beranda/' + name), /\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|localStorage|\beval\b/);
+  assert.doesNotMatch(read('public/tema.js'), /\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|\beval\b/);
+});
+
+test('beranda dan ruang kerja memasang tema sebelum digambar dan punya tombolnya', () => {
+  for (const page of [html, read('ruang-kerja.html')]) {
+    assert.ok(page.indexOf('<script src="/tema.js">') < page.indexOf('</head>'));
+    assert.match(page, /<meta name="color-scheme" content="light dark">/);
+    for (const scheme of ['light', 'dark']) assert.match(page, new RegExp('<meta name="theme-color" content="#[0-9a-f]{6}" media="\\(prefers-color-scheme: ' + scheme + '\\)">'));
+    assert.equal(page.match(/data-ganti-tema/g).length, 1);
+  }
+});
+
+test('cuplikan dokumen di beranda sama dengan plan contoh', () => {
+  const {plan} = Model.sample();
+  const decode = text => text.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const quotes = [...html.matchAll(/data-kutip>([^<]+)</g)].map(m => decode(m[1]));
+  assert.ok(quotes.length >= 30);
+  const values = new Set([plan.title, plan.summary, ...plan.prd.flatMap(text => text.split('\n').map(line => line.replace(/^• /, '').replace(/^Masalah: /, ''))),
+    ...plan.roadmap.flatMap(item => [item.name, item.goal, ...item.exit]),
+    ...plan.tasks.flatMap(task => [task.title, task.description, ...task.acceptance]),
+    ...plan.schema.tables.flatMap(table => table.columns.flatMap(column => [column.name, column.type, column.note || 'wajib']))]);
+  for (const quote of quotes) assert.ok(values.has(quote), quote);
+
+  const shown = plan.tasks.find(task => task.title === 'Hitung omzet bersih setelah pembatalan');
+  const title = id => plan.tasks.find(task => task.id === id).title;
+  const panel = html.slice(html.indexOf('id="dok-task"'), html.indexOf('class="dok-kaki"'));
+  assert.ok(shown.after.map(title).some(name => panel.includes(name)));
+  assert.ok(plan.tasks.some(task => task.after?.includes(shown.id) && panel.includes(task.title)));
+  for (const label of ['Fase ' + (shown.phase + 1), Model.layers[shown.layer], Model.sizes[shown.size] + ', ' + Model.sizeNotes[shown.size]]) assert.ok(panel.includes(label), label);
 });
 
 test('id unik dan rujukan aksesibilitas tersedia', () => {
@@ -22,7 +51,7 @@ test('id unik dan rujukan aksesibilitas tersedia', () => {
   }
 });
 
-test('lima kartu dan tautan memakai satu slug yang dikenal', () => {
+test('lima ide contoh dan tautan memakai satu slug yang dikenal', () => {
   const slugs = [...html.matchAll(/data-slug="([^"]+)"/g)].map(m => m[1]);
   assert.deepEqual(slugs.sort(), [...B.SLUGS].sort());
   const links = [...html.matchAll(/#template=([^"]*)"/g)].map(m => m[1]);
@@ -32,19 +61,16 @@ test('lima kartu dan tautan memakai satu slug yang dikenal', () => {
 
 test('hash ide tetap kompatibel dengan ruang kerja dan tidak memotong teks', () => {
   const idea = 'Aplikasi A & B + 100%\nbaris #2 🙂';
-  for (const mode of ['chat', 'design']) {
-    const hash = B.ideaHash('  ' + idea + '  ', mode);
-    assert.equal(hash, '#idea=' + encodeURIComponent(idea) + '&mode=' + mode);
-    const project = Model.fromIdeaHash(hash);
-    assert.equal(project.idea, idea);
-    assert.equal(project.designFirst, mode === 'design');
-  }
-  assert.equal(Model.fromIdeaHash(B.ideaHash('字'.repeat(8000), 'design')).idea.length, 8000);
-  assert.equal(B.ideaHash('x'.repeat(8001), 'chat'), null);
+  const hash = B.ideaHash('  ' + idea + '  ');
+  assert.equal(hash, '#idea=' + encodeURIComponent(idea));
+  // Tautan lama masih membawa mode; ruang kerja mengabaikannya.
+  for (const suffix of ['', '&mode=chat', '&mode=design']) assert.equal(Model.fromIdeaHash(hash + suffix).idea, idea);
+  assert.equal(Model.fromIdeaHash(B.ideaHash('字'.repeat(8000))).idea.length, 8000);
+  assert.equal(B.ideaHash('x'.repeat(8001)), null);
   assert.equal(B.MAX, Model.ideaLimit);
   assert.ok(html.includes('id="count">0/' + B.MAX + '<'));
-  assert.equal(B.ideaHash(' \n ', 'chat'), null);
-  assert.doesNotThrow(() => B.ideaHash('rusak \ud800', 'chat'));
+  assert.equal(B.ideaHash(' \n '), null);
+  assert.doesNotThrow(() => B.ideaHash('rusak \ud800'));
 });
 
 test('beranda hanya meneruskan hash ruang kerja yang dikenal', () => {
@@ -113,14 +139,9 @@ test('nama stack tidak mengubah topik generator offline', () => {
   assert.deepEqual(enriched.features, plain.features);
 });
 
-test('format rupiah memakai pemisah ribuan', () => {
-  assert.equal(B.rupiah(58000), 'Rp58.000');
-  assert.equal(B.rupiah(-1450000), '−Rp1.450.000');
-});
-
 // Kontrak beranda dan template ruang kerja.
-const gallery = new Map([...html.matchAll(/<li class="card" data-slug="([^"]+)" data-title="([^"]+)" data-idea="([^"]+)"/g)]
-  .map(([, slug, title, idea]) => [slug, {title, idea}]));
+const gallery = new Map([...html.matchAll(/data-slug="([^"]+)" data-idea="([^"]+)">([^<]+)</g)]
+  .map(([, slug, idea, title]) => [slug, {title, idea}]));
 const planCards = new Map(html.split('<li class="pcard">').slice(1).flatMap(part => {
   const slug = part.match(/#template=([^"]+)"/)?.[1];
   if (!slug) return [];
@@ -159,7 +180,7 @@ for (const slug of B.SLUGS) {
     if (pages) assert.equal(pages.toLowerCase(), plan.pages.join(', ').toLowerCase() + '.');
 
     // Pakai ide dari galeri harus menghasilkan rincian yang sama dengan Lihat plan.
-    const idea = Model.fromIdeaHash(B.ideaHash(card.idea, 'design')).idea;
+    const idea = Model.fromIdeaHash(B.ideaHash(card.idea)).idea;
     const draft = Model.offline(idea);
     for (const key of ['pages', 'features', 'tasks']) assert.deepEqual(draft[key], plan[key], key);
   });
@@ -176,17 +197,24 @@ for (const slug of B.SLUGS) {
       assert.ok(groups.length >= 3, feature.name);
       for (const [index, group] of groups.entries()) {
         assert.equal(group.derived, false, group.name);
-        // Tiap grup bergerak dari perencanaan, prototipe, sampai implementasi.
-        assert.deepEqual([...new Set(group.tasks.map(t => t.phase))], [0, 1, 2], group.name);
+        assert.ok(group.tasks.length >= 2, group.name);
         for (const task of group.tasks) {
           assert.equal(task.feature, feature.id);
           assert.equal(task.subfeature, feature.subfeatures[index].id);
+          assert.ok(task.description && task.acceptance.length >= 2, task.title);
+          // Pendahulu selalu ada di plan dan tidak dijadwalkan di fase yang lebih akhir.
+          for (const before of task.after ?? []) assert.ok(plan.tasks.find(t => t.id === before).phase <= task.phase, task.title);
           linked.push(task.id);
         }
       }
     }
     assert.deepEqual(linked.sort(), plan.tasks.map(t => t.id).sort());
     assert.ok(plan.tasks.every(t => t.status === 0));
+    assert.ok(plan.roadmap.length >= 2);
+    plan.roadmap.forEach((item, phase) => {
+      assert.ok(item.goal && item.exit.length >= 2, item.name);
+      assert.ok(plan.tasks.some(t => t.phase === phase), item.name);
+    });
   });
 
   test('template ' + slug + ': bundleFiles lengkap tanpa mengubah plan', () => {
@@ -196,7 +224,7 @@ for (const slug of B.SLUGS) {
     assert.deepEqual(plan, original);
     const perFeature = Object.keys(files).filter(name => name.startsWith('fitur/'));
     assert.deepEqual(Object.keys(files).filter(name => !name.startsWith('fitur/')).sort(),
-      ['DESIGN.md', 'PRD.md', 'fitur.md', 'roadmap.md', 'task.md', 'tasks.json']);
+      ['PRD.md', 'fitur.md', 'ringkasan.md', 'roadmap.md', 'task.md', 'tasks.json']);
     assert.equal(perFeature.length, plan.features.length);
     for (const name of perFeature) assert.match(name, /^fitur\/\d\d-[a-z0-9-]+\.md$/);
     for (const [name, text] of Object.entries(files)) {
@@ -209,36 +237,39 @@ for (const slug of B.SLUGS) {
     assert.equal(data.title, plan.title);
     assert.deepEqual(data.features, plan.features.map(f => ({id: f.id, name: f.name,
       subfeatures: f.subfeatures.map(item => ({id: item.id, name: item.name}))})));
-    assert.deepEqual(data.tasks, plan.tasks.map(t => ({id: t.id, title: t.title, feature: t.feature, subfeature: t.subfeature,
-      phase: Model.phases[t.phase], status: Model.statuses[t.status]})));
+    assert.deepEqual(data.roadmap, plan.roadmap);
+    assert.deepEqual(data.tasks.map(t => [t.id, t.title, t.feature, t.subfeature, t.description, t.acceptance, t.after ?? []]),
+      plan.tasks.map(t => [t.id, t.title, t.feature, t.subfeature, t.description, t.acceptance, t.after ?? []]));
+    for (const [index, task] of data.tasks.entries()) {
+      const source = plan.tasks[index];
+      assert.deepEqual([task.phase, task.status, task.layer, task.size],
+        [Model.phaseNames(plan)[source.phase], Model.statuses[source.status], Model.layers[source.layer], Model.sizes[source.size]]);
+    }
 
     // Escape Markdown tidak memengaruhi pencocokan nama.
     const plain = name => files[name].replaceAll('\\', '');
-    for (const page of plan.pages) assert.ok(plain('DESIGN.md').includes('. ' + page + '\n'), page);
+    for (const page of plan.pages) assert.ok(plain('ringkasan.md').includes('. ' + page + '\n'), page);
     for (const feature of plan.features) {
-      for (const name of ['PRD.md', 'fitur.md', 'DESIGN.md', 'roadmap.md']) {
-        for (const label of [feature.name, ...feature.subfeatures.map(item => item.name)]) {
-          assert.ok(plain(name).includes(label), name + ': ' + label);
-        }
-      }
+      for (const name of ['ringkasan.md', 'PRD.md', 'fitur.md', 'roadmap.md', 'task.md']) assert.ok(plain(name).includes(feature.name), name + ': ' + feature.name);
+      for (const {name: label} of feature.subfeatures) for (const name of ['PRD.md', 'fitur.md']) assert.ok(plain(name).includes(label), name + ': ' + label);
     }
+    const code = new Map(data.tasks.map(t => [t.id, t.code]));
     // Tiap berkas fitur memuat task fiturnya sendiri saja.
     for (const [index, feature] of plan.features.entries()) {
       const text = plain(perFeature[index]);
       assert.ok(text.startsWith('# ' + feature.name + '\n'), perFeature[index]);
       const own = plan.tasks.filter(t => t.feature === feature.id);
-      assert.equal(text.match(/^- \[[ x]\] /gm)?.length ?? 0, own.length, perFeature[index]);
-      for (const task of own) assert.ok(text.includes('- [ ] ' + task.title + ' ('), task.title);
-      assert.equal(text.includes('## Kriteria selesai'), own.length > 0);
+      assert.equal(text.match(/^- \[[ x]\] \*\*T-/gm)?.length ?? 0, own.length, perFeature[index]);
+      for (const task of own) assert.ok(text.includes('- [ ] **' + code.get(task.id) + '** ' + task.title + ' ('), task.title);
     }
-    const names = new Map(plan.features.map(f => [f.id, f.name]));
     for (const task of plan.tasks) {
-      assert.ok(plain('task.md').includes('- [ ] ' + task.title + ' · ' + names.get(task.feature) + ' · Belum mulai'), task.title);
+      const entry = plain('task.md').split('- [ ] **' + code.get(task.id) + '** ')[1].split('\n- [ ] **')[0];
+      for (const text of [task.title, task.description, ...task.acceptance, ...(task.after ?? []).map(id => code.get(id))]) assert.ok(entry.includes(text), task.title + ': ' + text);
     }
-    for (const [phase, name] of Model.phases.entries()) {
+    for (const [phase, item] of plan.roadmap.entries()) {
       const total = plan.tasks.filter(t => t.phase === phase).length;
-      const section = plain('roadmap.md').split('\n## ' + name + '\n')[1];
-      assert.ok(section?.split('\n## ')[0].includes('0/' + total + ' selesai'), name);
+      const section = plain('roadmap.md').split('\n## ' + Model.phaseLabel(plan, phase) + '\n')[1].split('\n## ')[0];
+      for (const text of ['0/' + total + ' task selesai', item.goal, ...item.exit]) assert.ok(section.includes(text), item.name + ': ' + text);
     }
   });
 }
@@ -264,7 +295,7 @@ test('saran stack kartu tidak bertentangan dengan plan', t => {
 
 // Reproduksi: konteks stack yang disetujui di beranda membuat rincian template hilang di ruang kerja.
 const viaWorkspace = text => {
-  const {idea} = Model.fromIdeaHash(B.ideaHash(text, 'chat'));
+  const {idea} = Model.fromIdeaHash(B.ideaHash(text));
   const next = Model.clarify([], 'pakai asumsi');
   assert.equal(next.direct, true);
   return Model.offline(idea, Model.composeAnswers(next.scope));

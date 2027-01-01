@@ -2,25 +2,29 @@
 <html lang="id">
 <head>
 <meta charset="utf-8">
+<style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#0d1536">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#e3e9f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d1536" media="(prefers-color-scheme: dark)">
 <title>Rancangin: urai idemu jadi rencana kerja</title>
-<meta name="description" content="Tulis ide aplikasimu, jawab tiga pertanyaan, lalu dapatkan PRD, roadmap, task, dan mockup dalam satu ruang kerja.">
+<meta name="description" content="Tulis ide aplikasimu, jawab tiga pertanyaan, lalu dapatkan ringkasan, PRD, roadmap, dan task yang siap dikerjakan.">
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<script src="/tema.js"></script>
 <link rel="stylesheet" href="/src/client/beranda/beranda.css">
 </head>
 <body>
 <header class="top">
   <a class="brand" href="index.html" aria-label="Rancangin, beranda">
     <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
-      <path d="M16 3 28 10 16 17 4 10Z" fill="#ffa45c"/>
-      <path d="M4 12 15 18.4V30L4 23.6Z" fill="#ff6a1f"/>
-      <path d="M17 18.4 28 12V23.6L17 30Z" fill="#d9500c"/>
+      <path d="M16 3 28 10 16 17 4 10Z" fill="#ff9ccb"/>
+      <path d="M4 12 15 18.4V30L4 23.6Z" fill="#f0468f"/>
+      <path d="M17 18.4 28 12V23.6L17 30Z" fill="#b81763"/>
     </svg>
     <strong>Rancangin</strong>
   </a>
-  <nav class="nav" aria-label="Bagian halaman"><a href="#galeri">Prototipe</a><a href="#template">Contoh plan</a></nav>
+  <nav class="nav" aria-label="Bagian halaman"><a href="#hasil">Hasilnya</a><a href="#template">Contoh plan</a></nav>
+  <button class="d-icon" type="button" data-ganti-tema aria-label="Ganti tema"><svg class="line-icon ikon-matahari" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v1.5M12 19.5V21M3 12h1.5M19.5 12H21M5.6 5.6l1.1 1.1M17.3 17.3l1.1 1.1M5.6 18.4l1.1-1.1M17.3 6.7l1.1-1.1"/></svg><svg class="line-icon ikon-bulan" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8 8 0 0 1 9.8 4a8 8 0 1 0 10.2 10.2Z"/></svg></button>
   <a class="btn" href="ruang-kerja.html">Buka ruang kerja</a>
 </header>
 
@@ -28,294 +32,140 @@
   <section class="hero" aria-labelledby="judul">
     <div class="hero-isi">
       <h1 id="judul">Urai idemu jadi rencana kerja</h1>
-      <p class="lede">Tulis ide aplikasimu dan jawab tiga pertanyaan. Hasilnya PRD, roadmap, daftar task, dan mockup dalam satu ruang kerja.</p>
+      <p class="lede">Tulis ide aplikasimu dan jawab tiga pertanyaan. Hasilnya ringkasan, PRD, roadmap, dan task yang siap kamu kerjakan atau serahkan ke tim.</p>
 
-      <form class="composer" id="composer" data-mode="chat" novalidate>
-        <div class="composer-head">
-          <div class="tabs" role="tablist" aria-label="Mode">
-            <button type="button" class="tab" role="tab" id="tab-chat" data-mode="chat" aria-selected="true" aria-controls="panel" tabindex="0">Chat</button>
-            <button type="button" class="tab" role="tab" id="tab-design" data-mode="design" aria-selected="false" aria-controls="panel" tabindex="-1">Desain</button>
-          </div>
-          <a href="ruang-kerja.html#contoh">Lihat contoh hasil</a>
-        </div>
-        <div class="box" id="panel" role="tabpanel" aria-labelledby="tab-chat">
+      <form class="composer" id="composer" novalidate>
+        <div class="box" id="panel">
           <label for="idea" class="sr-only">Ide proyek</label>
           <textarea id="idea" rows="3" placeholder="Ceritakan ide aplikasimu dan siapa penggunanya…" aria-describedby="count limit-note mode-note"></textarea>
           <div class="box-foot">
             <button type="button" class="tool" data-context aria-haspopup="dialog"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Konteks</button>
             <span class="keys"><kbd>Shift</kbd> <kbd>Enter</kbd> untuk baris baru</span>
             <span class="count" id="count">0/8000</span>
-            <button type="submit" class="send" id="send" disabled>Kirim</button>
+            <button type="submit" class="send cahaya" id="send" disabled>Kirim</button>
           </div>
         </div>
         <p class="limit-note" id="limit-note" role="status" hidden></p>
         <p class="context-added" id="context-added" hidden><span>Konteks stack sudah masuk ke ide.</span> <button type="button" class="quiet" id="context-undo">Hapus konteks</button></p>
+        <p class="context-added" id="idea-replaced" role="status" hidden><span>Drafmu diganti dengan ide contoh.</span> <button type="button" class="quiet" id="idea-undo">Kembalikan drafku</button></p>
+        <p class="contoh-judul" id="contoh-judul">Belum punya ide? Coba salah satu:</p>
+        <ul class="contoh-ide" aria-labelledby="contoh-judul">
+          <li><button type="button" class="contoh" data-slug="kopi" data-idea="Buat toko online untuk kedai kopi lokal: katalog biji kopi dengan filter asal daerah dan tingkat sangrai, halaman detail produk, keranjang belanja, checkout lewat WhatsApp, dan halaman admin untuk mengelola stok serta pesanan.">Toko Kopi Senja</button></li>
+          <li><button type="button" class="contoh" data-slug="sekolah" data-idea="Buat portal sekolah untuk guru, siswa, dan orang tua: jadwal pelajaran harian, absensi dengan rekap per kelas, daftar tugas beserta tenggat dan progres pengumpulan, serta pengumuman kelas.">Portal Sekolah</button></li>
+          <li><button type="button" class="contoh" data-slug="studio" data-idea="Buat aplikasi booking studio foto: kalender ketersediaan, pilihan paket dan slot jam, ringkasan pesanan sebelum konfirmasi, email konfirmasi, pengingat otomatis sehari sebelum jadwal, dan dasbor jadwal untuk pemilik studio.">Booking Studio</button></li>
+          <li><button type="button" class="contoh" data-slug="keluarga" data-idea="Buat aplikasi keuangan keluarga: catat pemasukan dan pengeluaran, anggaran bulanan per kategori dengan peringatan saat hampir habis, grafik tren saldo, pengingat tagihan rutin, dan akses bersama untuk anggota keluarga.">Dompet Keluarga</button></li>
+          <li><button type="button" class="contoh" data-slug="konten" data-idea="Buat kalender konten untuk tim media sosial: papan kanban Ide, Produksi, dan Terbit; label per platform (Instagram, TikTok, blog); tampilan jadwal mingguan; brief dan checklist untuk tiap konten; serta penanggung jawab per tugas.">Kalender Konten</button></li>
+        </ul>
       </form>
-      <p class="mode-note" id="mode-note" aria-live="polite">Plan baru disusun setelah kamu menyetujui ruang lingkupnya.</p>
+      <p class="mode-note" id="mode-note">Plan baru disusun setelah kamu menyetujui ruang lingkupnya.</p>
       <p class="sync">Sudah punya aplikasi? <button type="button" class="quiet" data-context aria-haspopup="dialog">Impor stack dari berkas</button></p>
       <p class="simpan">Plan tersimpan di peramban ini, tanpa akun. Penyusunannya berjalan offline; di ruang kerja kamu bisa beralih ke AI kapan saja.</p>
     </div>
     <div class="hero-gambar">
-      <svg class="urai" viewBox="60 0 500 632" role="img" aria-label="Gambar urai: idemu di paling atas, lalu lembar PRD, Roadmap, Task, dan Desain yang keluar dari satu kotak.">
+      <svg class="urai" viewBox="60 0 500 632" role="img" aria-label="Gambar urai: idemu di paling atas, lalu lembar Ringkasan, PRD, Roadmap, dan Task yang keluar dari satu kotak.">
         <path class="bantu" d="M80 87V477M380 87V477"/>
         <path class="rongga" d="M230 402L380 477L230 552L80 477Z"/>
         <path class="rongga dalam" d="M230 402L380 477L230 552Z"/>
-        <g class="lapis kertas" style="--n:4">
+        <g class="lapis" style="--n:4">
           <path class="tebal" d="M80 399v7l150 75 150-75v-7l-150 75Z"/>
           <g transform="matrix(.75 .375 -.75 .375 230 324)">
             <path class="muka" d="M0 0H200V200H0Z"/>
-            <path class="atas" d="M0 0H200V26H0Z"/>
-            <path class="petak" d="M18 44H66V84H18ZM76 44H124V84H76ZM134 44H182V84H134Z"/>
-            <path class="batang" d="M22 176V150H42V176ZM50 176V132H70V176ZM78 176V142H98V176ZM106 176V120H126V176ZM134 176V130H154V176ZM162 176V104H182V176Z"/>
-            <path class="alas" d="M16 176H188"/>
+            <path class="s0" d="M18 180H50"/><path class="s1" d="M62 180H94"/><path class="s2" d="M106 180H138"/><path class="s3" d="M150 180H182"/>
+            <path class="kotak" d="M14 132H54V164H14ZM14 92H54V124H14ZM14 52H54V84H14ZM58 132H98V164H58ZM58 92H98V124H58ZM102 132H142V164H102ZM102 92H142V124H102ZM102 52H142V84H102ZM102 12H142V44H102ZM146 132H186V164H146Z"/>
           </g>
         </g>
         <g class="lapis" style="--n:3">
           <path class="tebal" d="M80 321v7l150 75 150-75v-7l-150 75Z"/>
           <g transform="matrix(.75 .375 -.75 .375 230 246)">
             <path class="muka" d="M0 0H200V200H0Z"/>
-            <path class="s0" d="M18 180H50"/><path class="s1" d="M62 180H94"/><path class="s2" d="M106 180H138"/><path class="s3" d="M150 180H182"/>
-            <path class="kotak" d="M14 132H54V164H14ZM14 92H54V124H14ZM14 52H54V84H14ZM58 132H98V164H58ZM58 92H98V124H58ZM102 132H142V164H102ZM102 92H142V124H102ZM102 52H142V84H102ZM102 12H142V44H102ZM146 132H186V164H146Z"/>
+            <path class="cabang" d="M34 168H166M34 168V120M100 168V120M166 168V120"/>
+            <path class="kotak" d="M12 76H56V120H12ZM78 76H122V120H78ZM144 76H188V120H144ZM12 24H56V68H12ZM78 24H122V68H78ZM144 24H188V68H144Z"/>
+            <path class="simpul aktif" d="M24 168a10 10 0 1 0 20 0a10 10 0 1 0-20 0Z"/><path class="simpul" d="M90 168a10 10 0 1 0 20 0a10 10 0 1 0-20 0ZM156 168a10 10 0 1 0 20 0a10 10 0 1 0-20 0Z"/>
           </g>
         </g>
-        <g class="lapis" style="--n:2">
+        <g class="lapis kertas" style="--n:2">
           <path class="tebal" d="M80 243v7l150 75 150-75v-7l-150 75Z"/>
           <g transform="matrix(.75 .375 -.75 .375 230 168)">
             <path class="muka" d="M0 0H200V200H0Z"/>
-            <path class="cabang" d="M66 104C88 104 88 46 110 46M66 104H110M66 104C88 104 88 162 110 162"/>
-            <path class="simpul" d="M22 90H66V118H22Z"/>
-            <path class="kotak" d="M110 32H178V60H110ZM110 90H178V118H110ZM110 148H178V176H110Z"/>
+            <path class="judul" d="M26 32H160"/>
+            <path class="baris" d="M26 58H174M26 74H160M26 90H168M26 106H120"/>
+            <path class="petak" d="M20 124H180V184H20Z"/><path class="sel" d="M20 144H180M20 164H180M74 124V184M128 124V184"/>
           </g>
         </g>
         <g class="lapis kertas" style="--n:1">
           <path class="tebal" d="M80 165v7l150 75 150-75v-7l-150 75Z"/>
           <g transform="matrix(.75 .375 -.75 .375 230 90)">
             <path class="muka" d="M0 0H200V200H0Z"/>
-            <path class="judul" d="M26 32H160"/>
-            <path class="baris" d="M26 58H174M26 74H160M26 90H168M26 106H120M26 134H172M26 150H150M26 166H164"/>
+            <path class="judul" d="M26 32H130"/>
+            <path class="baris" d="M26 58H174M26 74H150M26 90H168"/>
+            <path class="petak" d="M20 112H66V150H20ZM77 112H123V150H77ZM134 112H180V150H134Z"/>
+            <path class="baris" d="M26 168H172M26 184H140"/>
           </g>
         </g>
         <g class="lapis tutup" style="--n:0"><path d="M80 87v7l150 75 150-75v-7l-150 75Z"/><path d="M230 12l150 75-150 75-150-75Z"/></g>
         <path class="kiri" d="M80 481L227 554.5V624L80 550.5Z"/>
         <path class="kanan" d="M380 481L233 554.5V624L380 550.5Z"/>
         <g class="ket" style="--n:0"><path d="M384 87H412"/><text x="422" y="85">Idemu</text><text class="kecil" x="422" y="104">beberapa kalimat</text></g>
-        <g class="ket" style="--n:1"><path d="M384 165H412"/><text x="422" y="163">PRD</text><text class="kecil" x="422" y="182">tujuh bagian</text></g>
-        <g class="ket" style="--n:2"><path d="M384 243H412"/><text x="422" y="241">Roadmap</text><text class="kecil" x="422" y="260">fitur dan fase</text></g>
-        <g class="ket" style="--n:3"><path d="M384 321H412"/><text x="422" y="319">Task</text><text class="kecil" x="422" y="338">siap dikerjakan</text></g>
-        <g class="ket" style="--n:4"><path d="M384 399H412"/><text x="422" y="397">Desain</text><text class="kecil" x="422" y="416">mockup halaman</text></g>
+        <g class="ket" style="--n:1"><path d="M384 165H412"/><text x="422" y="163">Ringkasan</text><text class="kecil" x="422" y="182">masalah dan tujuan</text></g>
+        <g class="ket" style="--n:2"><path d="M384 243H412"/><text x="422" y="241">PRD</text><text class="kecil" x="422" y="260">tujuh bagian</text></g>
+        <g class="ket" style="--n:3"><path d="M384 321H412"/><text x="422" y="319">Roadmap</text><text class="kecil" x="422" y="338">fase dan syaratnya</text></g>
+        <g class="ket" style="--n:4"><path d="M384 399H412"/><text x="422" y="397">Task</text><text class="kecil" x="422" y="416">siap dikerjakan</text></g>
       </svg>
     </div>
   </section>
 
-  <section class="bagian" id="galeri" aria-labelledby="gallery-title">
+  <section class="bagian" id="hasil" aria-labelledby="hasil-title">
     <div class="bagian-head">
-      <h2 id="gallery-title">Mulai dari desain yang bisa dicoba</h2>
-      <p>Buka kartu untuk mencoba prototipenya, atau langsung pakai idenya dan ubah sesukamu.</p>
+      <h2 id="hasil-title">Empat dokumen dari satu ide</h2>
+      <p>Cuplikan asli dari contoh Dashboard Toko, bukan gambar. Semuanya bisa diubah, disalin, atau diunduh sebagai Markdown.</p>
     </div>
-    <ul class="gallery">
-
-      <li class="card" data-slug="kopi" data-title="Toko Kopi Senja" data-idea="Buat toko online untuk kedai kopi lokal: katalog biji kopi dengan filter asal daerah dan tingkat sangrai, halaman detail produk, keranjang belanja, checkout lewat WhatsApp, dan halaman admin untuk mengelola stok serta pesanan.">
-        <div class="pv" aria-hidden="true">
-          <div class="pv-in t">
-            <div class="t-nav">
-              <span class="t-brand"><i class="t-dot"></i>Kopi Senja</span>
-              <span class="t-links"><i></i><i></i><i></i></span>
-              <span class="t-cart"><svg viewBox="0 0 24 24" fill="none" stroke="#fbf6ef" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8h12l-1 12H7Z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg><b>2</b></span>
-            </div>
-            <div class="t-hero">
-              <div class="t-copy">
-                <span class="t-kick">Sangrai minggu ini</span>
-                <strong>Biji kopi lokal,<br>segar ke rumahmu</strong>
-                <span class="t-btn">Belanja</span>
-              </div>
-              <div class="t-art">
-                <svg viewBox="0 0 64 64">
-                  <path d="M24 8c-3 4 3 6 0 10M32 6c-3 4 3 6 0 10M40 8c-3 4 3 6 0 10" fill="none" stroke="#c8a27f" stroke-width="2.4" stroke-linecap="round"/>
-                  <ellipse cx="32" cy="54" rx="24" ry="5" fill="#e3cdb4"/>
-                  <path d="M12 24h40v8a20 20 0 0 1-40 0Z" fill="#c8642a"/>
-                  <path d="M52 28h3a7 7 0 0 1 0 14h-5" fill="none" stroke="#c8642a" stroke-width="4"/>
-                  <ellipse cx="32" cy="24" rx="20" ry="4" fill="#6b3a1e"/>
-                  <path d="M20 34c3 6 10 9 16 8" fill="none" stroke="#e8955f" stroke-width="2.4" stroke-linecap="round"/>
-                </svg>
-              </div>
-            </div>
-            <div class="t-grid">
-              <div class="t-prod"><div class="t-img t-c1"><svg viewBox="0 0 24 30"><path d="M4 6h16l1 22H3Z" fill="#7a4a2a"/><path d="M4 6l3-4h10l3 4Z" fill="#5c3620"/><circle cx="12" cy="17" r="4.5" fill="#f3e3cf"/><path d="M12 14c-1.5 2 1.5 4 0 6" stroke="#7a4a2a" stroke-width="1.2" fill="none"/></svg></div><div class="t-row"><b>Gayo</b><span>Rp58rb</span></div></div>
-              <div class="t-prod"><div class="t-img t-c2"><svg viewBox="0 0 24 30"><path d="M4 6h16l1 22H3Z" fill="#3f6b4a"/><path d="M4 6l3-4h10l3 4Z" fill="#2c4d35"/><circle cx="12" cy="17" r="4.5" fill="#eef4ea"/><path d="M12 14c-1.5 2 1.5 4 0 6" stroke="#3f6b4a" stroke-width="1.2" fill="none"/></svg></div><div class="t-row"><b>Toraja</b><span>Rp64rb</span></div></div>
-              <div class="t-prod"><div class="t-img t-c3"><svg viewBox="0 0 24 30"><path d="M4 6h16l1 22H3Z" fill="#b5523b"/><path d="M4 6l3-4h10l3 4Z" fill="#8e3e2c"/><circle cx="12" cy="17" r="4.5" fill="#fbeae5"/><path d="M12 14c-1.5 2 1.5 4 0 6" stroke="#b5523b" stroke-width="1.2" fill="none"/></svg></div><div class="t-row"><b>Kintamani</b><span>Rp61rb</span></div></div>
-            </div>
+    <div class="dok">
+      <div class="dok-tabs" role="tablist" aria-label="Dokumen hasil"><span class="dok-mark" id="dok-mark" aria-hidden="true"></span>
+        <button type="button" class="dok-tab" role="tab" id="tab-ringkasan" aria-controls="dok-ringkasan" aria-selected="true"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg><span><strong>Ringkasan</strong><small>Masalah, tujuan, dan ukuran berhasil dalam satu halaman.</small></span></button>
+        <button type="button" class="dok-tab" role="tab" id="tab-prd" aria-controls="dok-prd" aria-selected="false" tabindex="-1"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6M9 16h6"/></svg><span><strong>PRD</strong><small>Tujuh bagian, dari aturan bisnis sampai skema data.</small></span></button>
+        <button type="button" class="dok-tab" role="tab" id="tab-roadmap" aria-controls="dok-roadmap" aria-selected="false" tabindex="-1"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15"/></svg><span><strong>Roadmap</strong><small>Tiap fase berakhir dengan hasil yang bisa dipakai.</small></span></button>
+        <button type="button" class="dok-tab" role="tab" id="tab-task" aria-controls="dok-task" aria-selected="false" tabindex="-1"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v16H4zM8 12l3 3 5-6"/></svg><span><strong>Task</strong><small>Deskripsi, kriteria selesai, dan urutan pengerjaannya.</small></span></button>
+      </div>
+      <div class="dok-lembar" id="dok-lembar">
+        <div class="dok-isi" role="tabpanel" id="dok-ringkasan" aria-labelledby="tab-ringkasan" tabindex="0">
+          <h3 data-kutip>Dashboard Toko opencode</h3>
+          <p class="dok-lead" data-kutip>Catat penjualan dari Tokopedia, Shopee, dan toko offline. Pantau omzet, tren, dan kontribusi tiap kanal dalam satu dashboard pribadi.</p>
+          <h4>Masalah</h4>
+          <p data-kutip>Penjualan tersebar di dua marketplace dan buku kas toko. Untuk tahu omzet hari ini, pemilik membuka tiga tempat dan menjumlahkannya sendiri, sehingga pesanan yang dibatalkan sering ikut terhitung.</p>
+          <div class="dok-dua">
+            <div><h4>Tujuan</h4><ul><li data-kutip>Semua penjualan tercatat di satu tempat pada hari yang sama.</li><li data-kutip>Omzet hari ini dan bulan berjalan terbaca begitu dashboard dibuka.</li><li data-kutip>Setiap angka bisa ditelusuri sampai ke transaksi asalnya.</li></ul></div>
+            <div><h4>Asumsi yang perlu dikonfirmasi</h4><ul><li data-kutip>Transaksi diketik manual. Belum ada sambungan otomatis ke Tokopedia atau Shopee.</li><li data-kutip>Zona waktu toko adalah Asia/Jakarta.</li></ul></div>
           </div>
         </div>
-        <div class="cap">
-          <h3><button type="button" class="pick" aria-haspopup="dialog">Toko Kopi Senja<span class="sr-only">, coba prototipe</span></button></h3>
-          <p>Katalog produk, keranjang, dan admin stok.</p>
-          <button type="button" class="use" aria-label="Pakai ide Toko Kopi Senja">Pakai ide</button>
+        <div class="dok-isi" role="tabpanel" id="dok-prd" aria-labelledby="tab-prd" tabindex="0" hidden>
+          <h3>Kebutuhan</h3>
+          <div class="dok-dua">
+            <div><h4>Aturan bisnis</h4><ul><li data-kutip>Omzet adalah jumlah nilai transaksi berstatus tercatat. Transaksi berstatus dibatalkan selalu dikecualikan.</li><li data-kutip>Hari dan bulan dihitung dengan zona waktu toko, bukan zona waktu perangkat.</li></ul></div>
+            <div><h4>Kriteria penerimaan</h4><ul><li data-kutip>Nilai nol, negatif, atau bukan angka ditolak dengan pesan di dekat kolom nilai.</li><li data-kutip>Transaksi pukul 23.59 dan 00.01 WIB masuk ke dua hari yang berbeda.</li></ul></div>
+          </div>
+          <h3>Skema data</h3>
+          <div class="dok-tabel" tabindex="0" role="region" aria-label="Cuplikan kolom tabel transaksi"><table><caption>transaksi</caption><thead><tr><th scope="col">Kolom</th><th scope="col">Tipe</th><th scope="col">Catatan</th></tr></thead><tbody><tr><th scope="row" data-kutip>terjadi_pada</th><td data-kutip>timestamptz</td><td data-kutip>Waktu penjualan, bukan waktu input</td></tr><tr><th scope="row" data-kutip>nilai</th><td data-kutip>decimal(15,2)</td><td data-kutip>Lebih dari 0</td></tr><tr><th scope="row" data-kutip>status</th><td data-kutip>enum(tercatat,dibatalkan)</td><td data-kutip>wajib</td></tr><tr><th scope="row" data-kutip>kunci_kirim</th><td data-kutip>uuid</td><td data-kutip>Mencegah transaksi ganda</td></tr></tbody></table></div>
         </div>
-      </li>
-
-      <li class="card" data-slug="sekolah" data-title="Portal Sekolah" data-idea="Buat portal sekolah untuk guru, siswa, dan orang tua: jadwal pelajaran harian, absensi dengan rekap per kelas, daftar tugas beserta tenggat dan progres pengumpulan, serta pengumuman kelas.">
-        <div class="pv" aria-hidden="true">
-          <div class="pv-in s">
-            <div class="s-side"><span class="s-logo"></span><i class="on"></i><i></i><i></i><i></i></div>
-            <div class="s-main">
-              <div class="s-top">
-                <div class="s-hi"><small>Rabu, 23 Desember</small><b>Halo, Bu Rina</b></div>
-                <span class="s-ava"></span>
-              </div>
-              <div class="s-grid">
-                <div class="s-card">
-                  <span class="s-h">Kehadiran</span>
-                  <div class="s-donut">
-                    <svg viewBox="0 0 36 36">
-                      <circle cx="18" cy="18" r="14" fill="none" stroke="#e7ecf6" stroke-width="5"/>
-                      <circle cx="18" cy="18" r="14" fill="none" stroke="#22c55e" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="90 100" transform="rotate(-90 18 18)"/>
-                      <circle cx="18" cy="18" r="14" fill="none" stroke="#f59e0b" stroke-width="5" pathLength="100" stroke-dasharray="4 100" stroke-dashoffset="-93" transform="rotate(-90 18 18)"/>
-                      <text x="18" y="20.5" text-anchor="middle" font-size="7.5" font-weight="800" fill="#0f1d3d" font-family="system-ui,sans-serif">31/32</text>
-                    </svg>
-                    <div class="s-leg"><span><i style="background:#22c55e"></i>Hadir</span><span><i style="background:#f59e0b"></i>Izin</span></div>
-                  </div>
-                </div>
-                <div class="s-card">
-                  <span class="s-h">Jadwal hari ini</span>
-                  <div class="s-row"><i class="s-bar" style="background:#3b82f6"></i><span><b>Matematika</b><small>07.30 · Kelas 7A</small></span><em style="background:#dbeafe;color:#1d4ed8">Sekarang</em></div>
-                  <div class="s-row"><i class="s-bar" style="background:#22c55e"></i><span><b>IPA</b><small>09.15 · Lab 2</small></span></div>
-                  <div class="s-row"><i class="s-bar" style="background:#f59e0b"></i><span><b>B. Indonesia</b><small>11.00 · Kelas 8B</small></span></div>
-                </div>
-                <div class="s-card s-tasks">
-                  <span class="s-h">Tugas</span>
-                  <div class="s-prog"><small><b>Esai</b><span>80%</span></small><i style="--w:80%;--c:#3b82f6"></i></div>
-                  <div class="s-prog"><small><b>Praktikum</b><span>55%</span></small><i style="--w:55%;--c:#22c55e"></i></div>
-                  <div class="s-prog"><small><b>Kuis</b><span>30%</span></small><i style="--w:30%;--c:#f59e0b"></i></div>
-                </div>
-              </div>
-            </div>
+        <div class="dok-isi" role="tabpanel" id="dok-roadmap" aria-labelledby="tab-roadmap" tabindex="0" hidden>
+          <h3>Tiga fase</h3>
+          <ol class="dok-fase">
+            <li><h4 data-kutip>Pencatatan dan omzet</h4><p data-kutip>Pemilik toko berhenti menghitung dari tiga tempat. Semua penjualan dicatat di satu formulir, dan omzet hari ini serta bulan berjalan langsung terbaca.</p><p class="syarat"><b>Selesai bila</b> <span data-kutip>Omzet hari ini dan bulan berjalan sama dengan hitungan manual dari transaksi yang sama.</span></p></li>
+            <li><h4 data-kutip>Tren dan laporan</h4><p data-kutip>Pemilik toko bisa membandingkan periode dan kanal, lalu menelusuri angka sampai ke transaksi asalnya.</p><p class="syarat"><b>Selesai bila</b> <span data-kutip>Filter tanggal dan kanal bisa dipakai bersamaan, termasuk saat hasilnya kosong.</span></p></li>
+            <li><h4 data-kutip>Ekspor dan serah terima</h4><p data-kutip>Data bisa dibawa keluar dengan aman untuk pembukuan, dan dashboard siap dipakai tanpa pendampingan.</p><p class="syarat"><b>Selesai bila</b> <span data-kutip>Berkas CSV terbuka rapi di Excel dan Google Sheets, dengan subtotal yang cocok dengan laporan.</span></p></li>
+          </ol>
+        </div>
+        <div class="dok-isi" role="tabpanel" id="dok-task" aria-labelledby="tab-task" tabindex="0" hidden>
+          <h3 data-kutip>Hitung omzet bersih setelah pembatalan</h3>
+          <p class="dok-meta"><span>Fase 1</span><span>Backend</span><span>Sedang, sekitar satu hari</span><span class="utama">Prioritas Utama</span></p>
+          <p data-kutip>Buat satu fungsi omzet yang menjumlahkan transaksi.nilai dengan status tercatat. Fungsi ini dipakai ringkasan, grafik, dan laporan.</p>
+          <div class="dok-dua">
+            <div><h4>Kriteria selesai</h4><ul class="cek"><li data-kutip>Transaksi berstatus dibatalkan tidak pernah ikut terjumlah.</li><li data-kutip>Hasilnya decimal, tanpa pembulatan floating point.</li></ul></div>
+            <div><h4>Dikerjakan setelah</h4><ul><li data-kutip>Sepakati definisi omzet dan zona waktu pelaporan</li></ul><h4>Membuka jalan untuk</h4><ul><li data-kutip>Hitung transaksi hari ini berdasarkan zona waktu toko</li></ul></div>
           </div>
         </div>
-        <div class="cap">
-          <h3><button type="button" class="pick" aria-haspopup="dialog">Portal Sekolah<span class="sr-only">, coba prototipe</span></button></h3>
-          <p>Jadwal, absensi, dan progres tugas kelas.</p>
-          <button type="button" class="use" aria-label="Pakai ide Portal Sekolah">Pakai ide</button>
-        </div>
-      </li>
-
-      <li class="card" data-slug="studio" data-title="Booking Studio" data-idea="Buat aplikasi booking studio foto: kalender ketersediaan, pilihan paket dan slot jam, ringkasan pesanan sebelum konfirmasi, email konfirmasi, pengingat otomatis sehari sebelum jadwal, dan dasbor jadwal untuk pemilik studio.">
-        <div class="pv" aria-hidden="true">
-          <div class="pv-in b">
-            <div class="b-cal">
-              <div class="b-studio"><i></i><span><b>Studio Lumi</b><small>Foto potret &amp; produk</small></span></div>
-              <div class="b-month"><b>Desember 2026</b><span>‹ ›</span></div>
-              <div class="b-days">
-                <span>S</span><span>S</span><span>R</span><span>K</span><span>J</span><span>S</span><span>M</span>
-                <i class="o">30</i><i>1</i><i>2</i><i>3</i><i>4</i><i>5</i><i class="off">6</i>
-                <i>7</i><i>8</i><i>9</i><i>10</i><i>11</i><i>12</i><i class="off">13</i>
-                <i>14</i><i>15</i><i>16</i><i>17</i><i>18</i><i>19</i><i class="off">20</i>
-                <i class="av">21</i><i class="av">22</i><i class="sel">23</i><i class="av">24</i><i class="off">25</i><i class="av">26</i><i class="off">27</i>
-                <i class="av">28</i><i class="av">29</i><i class="av">30</i><i class="off">31</i><i class="o">1</i><i class="o">2</i><i class="o">3</i>
-              </div>
-            </div>
-            <div class="b-side">
-              <span class="b-lbl">Paket</span>
-              <div class="b-pk"><i class="on">Potret</i><i>Keluarga</i><i>Produk</i></div>
-              <span class="b-lbl">Pilih jam</span>
-              <div class="b-slots"><i>09.00</i><i class="on">10.30</i><i class="full">12.00</i><i>13.30</i><i>15.00</i><i class="full">16.30</i></div>
-              <div class="b-sum">
-                <div><span>Rab, 23 Des</span><b>10.30 – 12.00</b></div>
-                <div><span>Potret · 90 menit</span><b>2 orang</b></div>
-                <em>Konfirmasi</em>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="cap">
-          <h3><button type="button" class="pick" aria-haspopup="dialog">Booking Studio<span class="sr-only">, coba prototipe</span></button></h3>
-          <p>Kalender, slot jam, dan konfirmasi pesanan.</p>
-          <button type="button" class="use" aria-label="Pakai ide Booking Studio">Pakai ide</button>
-        </div>
-      </li>
-
-      <li class="card" data-slug="keluarga" data-title="Dompet Keluarga" data-idea="Buat aplikasi keuangan keluarga: catat pemasukan dan pengeluaran, anggaran bulanan per kategori dengan peringatan saat hampir habis, grafik tren saldo, pengingat tagihan rutin, dan akses bersama untuk anggota keluarga.">
-        <div class="pv" aria-hidden="true">
-          <div class="pv-in k">
-            <div class="k-top">
-              <div class="k-bal"><small>Saldo keluarga</small><b>Rp12,4 jt</b><em>▲ 8,2% dari bulan lalu</em></div>
-              <div class="k-seg"><i>Minggu</i><i class="on">Bulan</i><i>Tahun</i></div>
-            </div>
-            <div class="k-chart">
-              <svg viewBox="0 0 300 60" preserveAspectRatio="none">
-                <defs><linearGradient id="kfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4ade80" stop-opacity=".38"/><stop offset="1" stop-color="#4ade80" stop-opacity="0"/></linearGradient></defs>
-                <path d="M0 15H300M0 30H300M0 45H300" stroke="rgba(255,255,255,.07)" stroke-width="1" vector-effect="non-scaling-stroke"/>
-                <path d="M0 48C30 44 45 30 70 34S115 47 140 32 190 14 215 22 265 10 300 7V60H0Z" fill="url(#kfill)"/>
-                <path d="M0 48C30 44 45 30 70 34S115 47 140 32 190 14 215 22 265 10 300 7" fill="none" stroke="#4ade80" stroke-width="2" vector-effect="non-scaling-stroke"/>
-                <path d="M0 54C40 52 60 46 90 48S150 44 180 40 250 38 300 34" fill="none" stroke="#ff8a3d" stroke-width="1.5" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>
-              </svg>
-              <span class="k-dot"></span>
-            </div>
-            <div class="k-bottom">
-              <div class="k-card">
-                <span class="k-h">Anggaran</span>
-                <div class="k-cat"><small><span>Makan</span><span>72%</span></small><i style="--w:72%;--c:#ff8a3d"></i></div>
-                <div class="k-cat"><small><span>Transport</span><span>45%</span></small><i style="--w:45%;--c:#60a5fa"></i></div>
-                <div class="k-cat"><small><span>Tagihan</span><span>90%</span></small><i style="--w:90%;--c:#f472b6"></i></div>
-              </div>
-              <div class="k-card">
-                <span class="k-h">Transaksi</span>
-                <div class="k-tx"><span class="k-ic" style="background:rgba(74,222,128,.15)"><svg viewBox="0 0 24 24" fill="none" stroke="#4ade80" stroke-width="3" stroke-linecap="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></span><span><b>Gaji</b><small>1 Des</small></span><strong class="k-in">+9,5 jt</strong></div>
-                <div class="k-tx"><span class="k-ic" style="background:rgba(244,114,182,.15)"><svg viewBox="0 0 24 24" fill="none" stroke="#f472b6" stroke-width="3" stroke-linecap="round"><path d="M13 3 6 13h5l-1 8 7-10h-5Z"/></svg></span><span><b>Listrik</b><small>5 Des</small></span><strong class="k-out">−420 rb</strong></div>
-                <div class="k-tx"><span class="k-ic" style="background:rgba(255,138,61,.15)"><svg viewBox="0 0 24 24" fill="none" stroke="#ff8a3d" stroke-width="3" stroke-linecap="round"><path d="M6 8h12l-1 12H7Z"/></svg></span><span><b>Belanja</b><small>7 Des</small></span><strong class="k-out">−310 rb</strong></div>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="cap">
-          <h3><button type="button" class="pick" aria-haspopup="dialog">Dompet Keluarga<span class="sr-only">, coba prototipe</span></button></h3>
-          <p>Saldo, anggaran per kategori, dan tren.</p>
-          <button type="button" class="use" aria-label="Pakai ide Dompet Keluarga">Pakai ide</button>
-        </div>
-      </li>
-
-      <li class="card" data-slug="konten" data-title="Kalender Konten" data-idea="Buat kalender konten untuk tim media sosial: papan kanban Ide, Produksi, dan Terbit; label per platform (Instagram, TikTok, blog); tampilan jadwal mingguan; brief dan checklist untuk tiap konten; serta penanggung jawab per tugas.">
-        <div class="pv" aria-hidden="true">
-          <div class="pv-in c">
-            <div class="c-top">
-              <div><b>Kalender Konten</b><small>Minggu ke-4 · Desember</small></div>
-              <span class="c-add">+ Ide</span>
-            </div>
-            <div class="c-week">
-              <div class="c-day"><small>Sen</small><b>21</b><span><i style="background:#ec4899"></i></span></div>
-              <div class="c-day"><small>Sel</small><b>22</b><span><i style="background:#ec4899"></i><i style="background:#1f1f1f"></i></span></div>
-              <div class="c-day today"><small>Rab</small><b>23</b><span><i style="background:#93c5fd"></i></span></div>
-              <div class="c-day"><small>Kam</small><b>24</b><span></span></div>
-              <div class="c-day"><small>Jum</small><b>25</b><span><i style="background:#ec4899"></i><i style="background:#1f1f1f"></i></span></div>
-              <div class="c-day"><small>Sab</small><b>26</b><span><i style="background:#1f1f1f"></i></span></div>
-              <div class="c-day"><small>Min</small><b>27</b><span></span></div>
-            </div>
-            <div class="c-board">
-              <div class="c-col">
-                <small><span>Ide</span><span>4</span></small>
-                <div class="c-card"><i class="c-th" style="background:linear-gradient(135deg,#fbcfe8,#f472b6)"></i><span><b>Tips akhir tahun</b><em class="ig">IG</em></span></div>
-                <div class="c-card"><i class="c-th" style="background:linear-gradient(135deg,#bfdbfe,#6366f1)"></i><span><b>Rekap 2026</b><em class="bl">Blog</em></span></div>
-              </div>
-              <div class="c-col">
-                <small><span>Produksi</span><span>2</span></small>
-                <div class="c-card"><i class="c-th" style="background:linear-gradient(135deg,#fde68a,#f97316)"></i><span><b>Behind the scene</b><em class="tt">TikTok</em></span></div>
-                <div class="c-card"><i class="c-th" style="background:linear-gradient(135deg,#ddd6fe,#a855f7)"></i><span><b>Carousel promo</b><em class="ig">IG</em></span></div>
-              </div>
-              <div class="c-col">
-                <small><span>Terbit</span><span>6</span></small>
-                <div class="c-card"><i class="c-th" style="background:linear-gradient(135deg,#bbf7d0,#10b981)"></i><span><b>Tutorial singkat</b><em class="tt">TikTok</em></span></div>
-                <div class="c-card"><i class="c-th" style="background:linear-gradient(135deg,#fecdd3,#e11d48)"></i><span><b>Testimoni</b><em class="ig">IG</em></span></div>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="cap">
-          <h3><button type="button" class="pick" aria-haspopup="dialog">Kalender Konten<span class="sr-only">, coba prototipe</span></button></h3>
-          <p>Papan Ide–Produksi–Terbit per platform.</p>
-          <button type="button" class="use" aria-label="Pakai ide Kalender Konten">Pakai ide</button>
-        </div>
-      </li>
-
-    </ul>
+        <p class="dok-kaki"><a href="ruang-kerja.html#contoh">Buka plan lengkapnya di ruang kerja</a></p>
+      </div>
+    </div>
   </section>
 
   <section class="bagian" id="template" aria-labelledby="template-title">
@@ -423,44 +273,19 @@
 
 <footer class="foot">Rancangin, ruang perencanaan produk berbahasa Indonesia.</footer>
 
-<dialog class="dlg" id="preview" data-size="desktop" aria-labelledby="preview-title">
-  <div class="d-head">
-    <div><h2 id="preview-title"></h2></div>
-    <div class="seg" role="group" aria-label="Ukuran prototipe">
-      <button type="button" data-view="desktop" aria-pressed="true">Desktop</button>
-      <button type="button" data-view="phone" aria-pressed="false">Ponsel</button>
-    </div>
-    <button type="button" class="d-icon" id="preview-prev" aria-label="Desain sebelumnya"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
-    <button type="button" class="d-icon" id="preview-next" aria-label="Desain berikutnya"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-    <button type="button" class="d-icon" data-close aria-label="Tutup prototipe"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-  </div>
-  <div class="stage" id="preview-stage" role="region" aria-label="Prototipe interaktif" tabindex="0"></div>
-  <p class="sr-only" id="preview-status" role="status"></p>
-  <div class="d-foot">
-    <p>Prototipe dengan data contoh. Tidak ada yang disimpan atau dikirim. <button type="button" class="quiet" id="preview-reset">Ulangi demo</button></p>
-    <div class="d-row" id="preview-actions">
-      <a class="d-btn" id="preview-plan" href="ruang-kerja.html#template=kopi">Buka plan</a>
-      <button type="button" class="d-btn" id="use-chat">Pakai ide</button>
-      <button type="button" class="d-btn main" id="use-design">Pakai di mode Desain</button>
-    </div>
-    <div class="confirm" id="preview-confirm" role="group" aria-labelledby="confirm-text" hidden>
-      <p id="confirm-text"></p>
-      <button type="button" class="d-btn" id="confirm-cancel">Batal</button>
-      <button type="button" class="d-btn" id="confirm-append">Tambahkan di bawah</button>
-      <button type="button" class="d-btn main" id="confirm-replace">Ganti draf</button>
-    </div>
-  </div>
-</dialog>
-
-<dialog class="dlg small" id="context" aria-labelledby="context-title">
+<dialog class="dlg" id="context" aria-labelledby="context-title">
   <div class="d-head">
     <div><h2 id="context-title">Impor stack aplikasimu</h2></div>
     <button type="button" class="d-icon" data-close aria-label="Tutup impor"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   </div>
   <div class="ctx">
     <p id="context-help">Berkas dibaca di peramban ini dan tidak diunggah. Rancangin hanya mengenali nama stack populer. Nama proyek, versi, script, dan isi lain tidak diambil.</p>
-    <label for="context-file">package.json atau composer.json, maksimal 128 KiB</label>
-    <input type="file" id="context-file" accept=".json,application/json" aria-describedby="context-help context-error">
+    <div class="drop">
+      <svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5M5 20h14"/></svg>
+      <label for="context-file">Pilih berkas</label>
+      <p id="context-name" aria-live="polite">atau tarik package.json atau composer.json ke sini, maksimal 128 KiB</p>
+      <input type="file" id="context-file" accept=".json,application/json" aria-describedby="context-help context-name context-error">
+    </div>
     <p class="error" id="context-error" role="alert" hidden></p>
     <div class="ctx-preview" id="context-preview" hidden>
       <h3>Stack yang ditemukan</h3>
@@ -470,7 +295,7 @@
       <p>Setelah dimasukkan, baris ini menjadi bagian dari idemu. Jika kamu memilih AI di ruang kerja, Rancangin mengirim ide beserta informasi stack ini ke penyedia pilihanmu saat membuat atau merevisi plan.</p>
       <div class="ctx-actions">
         <button type="button" class="d-btn" id="context-clear">Hapus pratinjau</button>
-        <button type="button" class="d-btn main" id="context-apply" disabled>Setuju, masukkan ke ide</button>
+        <button type="button" class="d-btn main cahaya" id="context-apply" disabled>Setuju, masukkan ke ide</button>
       </div>
     </div>
   </div>

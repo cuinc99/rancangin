@@ -21,13 +21,31 @@ export interface Task {
   title: string;
   /** ID fitur pemilik. */
   feature: string;
-  /** Indeks di `phases`. */
+  /** Indeks fase di roadmap plan, atau di `phases` bila plan lama belum punya roadmap. */
   phase: number;
   /** Indeks di `statuses`. */
   status: number;
   subfeature?: string;
   /** Indeks di `priorities`. Kosong berarti Normal. */
   priority?: number;
+  /** Apa yang dikerjakan dan batasnya. Kosong di plan lama. */
+  description?: string;
+  /** Kriteria selesai yang bisa diperiksa. Kosong berarti memakai kriteria umum. */
+  acceptance?: string[];
+  /** Indeks di `layers`. */
+  layer?: number;
+  /** Indeks di `sizes`. */
+  size?: number;
+  /** ID task yang harus selesai lebih dulu. */
+  after?: string[];
+}
+
+/** Satu fase roadmap: hasil yang bisa dipakai, bukan jenis pekerjaan. */
+export interface Phase {
+  name: string;
+  goal: string;
+  /** Syarat untuk menutup fase ini. */
+  exit: string[];
 }
 
 export interface SchemaColumn {
@@ -80,6 +98,7 @@ export interface Plan {
   prd: Prd;
   features: Feature[];
   tasks: Task[];
+  roadmap?: Phase[];
   schema?: DataSchema;
 }
 
@@ -96,7 +115,6 @@ export interface Project {
   plan: Plan | null;
   messages: Message[];
   scope?: string[];
-  designFirst?: boolean;
 }
 
 export type ReadyProject = Project & {plan: Plan};

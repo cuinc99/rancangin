@@ -159,7 +159,7 @@ test('tautan templat membuka pratinjau baca saja dan baru menyimpan saat didupli
     assert.equal(ui.get('current').text, title);
     assert.match(ui.get('mode').text, /Baca saja/);
     assert.equal(ui.get('entry'), null);
-    for (const index of [1, 2, 3, 4, 0]) ui.tab(index);
+    for (const index of [1, 2, 3, 0]) ui.tab(index);
     assert.equal(storage.writes, 0, slug);
     ui.click('Duplikasi plan');
     assert.equal(saved(storage).projects.length, 1);
@@ -215,7 +215,9 @@ test('pakai asumsi langsung menyusun draft, dua baris Portal sekolah hanya menja
   ui.send('pakai asumsi');
   await settle();
   assert.ok(saved(storage).projects[0].plan);
-  assert.equal(ui.get('tab-4').getAttribute('aria-selected'), 'true');
+  // Tautan lama dengan mode desain tetap berfungsi, dan plan barunya dibuka dari Ringkasan.
+  assert.equal(ui.get('tab-0').getAttribute('aria-selected'), 'true');
+  assert.equal(ui.get('tab-4'), null);
 
   const other = memory();
   const lines = launch({storage: other, hash: '#idea=Portal%20sekolah&mode=chat'});
@@ -294,8 +296,10 @@ test('PRD menampilkan tujuh bagian sekaligus dan dapat disalin', async () => {
   const {plan} = Model.sample();
   Model.sections.forEach((section, index) => {
     assert.ok(ui.get('prd-title-' + index).text.includes(section));
-    assert.ok(ui.get('view').text.includes(plan.prd[index]));
+    // Skema data tampil sebagai tabel.
+    if (index !== 5) assert.ok(ui.get('view').text.includes(plan.prd[index]));
   });
+  assert.equal(ui.get('schema').all(node => node.tag === 'table').length, plan.schema.tables.length);
   ui.get('prd-6').events.click({});
   assert.equal(ui.get('prd-6').getAttribute('aria-current'), 'true');
   ui.click('Salin seluruh PRD');
@@ -541,8 +545,8 @@ test('revisi AI membandingkan progres terbaru, dapat dibatalkan, dan disetujui h
     assert.equal(storage.getItem(key), before);
     const text = ui.get('dialog-body').text;
     assert.match(text, /Semua progres pada 1 task tetap terbawa/);
-    assert.match(text, /Layar ditambah \(1\)Pusat pengingat/);
-    assert.match(text, /Layar dihapus \(1\)/);
+    assert.match(text, /Halaman ditambah \(1\)Pusat pengingat/);
+    assert.match(text, /Halaman dihapus \(1\)/);
     if (!accept) {
       ui.get('dialog').close();
       assert.equal(storage.getItem(key), before);
@@ -1426,8 +1430,9 @@ test('contoh baca saja menampilkan prioritas tanpa kontrol perubahan', () => {
   const ui = launch({storage, hash: '#contoh'});
   ui.tab(3);
   assert.equal(cardTitles(ui).length, 65);
-  assert.equal(priorityBadges(ui).length, 0);
-  ui.get('open-' + Model.sample().plan.tasks[0].id).events.click({});
+  const {tasks} = Model.sample().plan;
+  assert.equal(priorityBadges(ui).length, tasks.filter(task => Model.priorityOf(task) !== 1).length);
+  ui.get('open-' + tasks.find(task => Model.priorityOf(task) === 1).id).events.click({});
   assert.match(ui.get('dialog-body').text, /PrioritasNormal/);
   assert.equal(priorityControl(ui), undefined);
   assert.equal(ui.get('bulk-priority'), null);
@@ -1464,47 +1469,100 @@ test('tiga diagram PRD punya zoom terpisah, detail node, dan hubungan dalam teks
     assert.equal(ui.get('diagram-alur-langkah-0').getAttribute('aria-pressed'), 'true');
     assert.ok(ui.get('diagram-detail-alur').text.includes(plan.pages[0]));
     const [feature] = plan.features;
-    ui.get('diagram-skema-entitas-' + feature.id).events.click({});
+    const entity = Model.diagrams(plan).find(entry => entry.key === 'skema').nodes.find(node => plan.schema || node.feature === feature.id);
+    ui.get('diagram-skema-' + entity.id).events.click({});
+    assert.ok(ui.get('diagram-detail-skema').text.includes(entity.label));
+    // Kotak tabel dari skema tidak mewakili satu fitur, jadi tidak menawarkan pintasan task.
+    if (plan.schema) continue;
     ui.click('Lihat task fitur ini', ui.get('diagram-detail-skema'));
     assert.equal(ui.get('feature-filter').value, feature.id);
   }
 });
 
-test('tahap produk membuka PRD, desain, dan semua task; fase task tetap menyaring', () => {
+test('Ringkasan menampilkan tiga dokumen, langkah berikutnya, dan ringkasan yang siap disalin', async () => {
   const {item, storage} = workspace();
   item.plan.tasks[0].status = 2;
   storage.setItem(key, JSON.stringify({projects: [item], activeId: item.id}));
   const ui = launch({storage});
   const total = item.plan.tasks.length;
-  for (const from of [0, 2]) {
-    for (const [stage, tab] of [['prd', 1], ['desain', 4], ['task', 3]]) {
-      ui.tab(from);
-      ui.get('stage-' + stage).events.click({});
-      assert.equal(ui.get('tab-' + tab).getAttribute('aria-selected'), 'true');
-    }
-    assert.equal(cardTitles(ui).length, total);
-    ui.tab(from);
-    assert.match(ui.get('stage-prd').text, /Selesai/);
-    assert.match(ui.get('stage-desain').text, /Opsional/);
-    assert.match(ui.get('stage-task').text, new RegExp('Berjalan1/' + total));
+  for (const [name, tab] of [['prd', 1], ['roadmap', 2], ['task', 3]]) {
+    ui.tab(0);
+    ui.get('dokumen-' + name).events.click({});
+    assert.equal(ui.get('tab-' + tab).getAttribute('aria-selected'), 'true');
   }
-  ui.get('phase-1').events.click({});
-  ui.click('Lihat task fase');
-  assert.equal(cardTitles(ui).length, item.plan.tasks.filter(t => t.phase === 1).length);
+  assert.equal(cardTitles(ui).length, total);
+  ui.tab(0);
+  const names = Model.phaseNames(item.plan);
+  for (const section of Model.sections) assert.ok(ui.get('dokumen-prd').text.includes(section));
+  for (const name of names) assert.ok(ui.get('dokumen-roadmap').text.includes(name));
+  assert.match(ui.get('dokumen-task').text, new RegExp('Berjalan1/' + total));
+  assert.ok(ui.get('view').text.includes('Task berikutnya' + Model.nextTask(item.plan).title));
+  ui.get('copy-summary').events.click({});
+  await settle();
+  assert.deepEqual(ui.copied, [Model.bundleFiles(item.plan)['ringkasan.md']]);
 });
 
-test('kanvas desain memuat semua mockup dengan zoom, dan tampilan kartu tetap ada', () => {
-  const ui = launch({hash: '#template=sekolah'});
-  const {plan} = Model.template('sekolah');
-  ui.tab(4);
-  assert.equal(ui.get('view').all(node => node.className === 'page-sheet').length, plan.pages.length);
-  ui.get('design-kanvas').events.click({});
-  const tiles = ui.get('design-viewport').all(node => node.className === 'mock-tile');
-  assert.deepEqual(tiles.map(node => node.attrs['aria-label']), plan.pages.map(page => 'Buka mockup ' + page));
-  press(ui, 'Perbesar kanvas desain');
-  assert.equal(zoomText(ui, 'kanvas desain'), '120%');
-  ui.get('design-kartu').events.click({});
-  assert.equal(ui.get('design-viewport'), null);
+test('roadmap menampilkan tujuan, syarat selesai, dan fitur tiap fase, lalu membuka task yang sesuai', async () => {
+  const {item, storage} = workspace();
+  for (const task of item.plan.tasks) if (task.phase === 0) task.status = 2;
+  storage.setItem(key, JSON.stringify({projects: [item], activeId: item.id}));
+  const ui = launch({storage});
+  ui.tab(2);
+  const roadmap = Model.roadmapOf(item.plan);
+  roadmap.forEach(({name, goal, exit}, index) => {
+    const card = ui.get('phase-' + index);
+    for (const text of [name, goal, ...exit]) assert.ok(card.text.includes(text), text);
+    assert.equal(card.getAttribute('aria-current'), index === 1 ? 'step' : null);
+  });
+  // Fase yang sudah selesai tidak menawarkan prompt lagi.
+  assert.equal(ui.get('phase-0').all(node => node.text === 'Pratinjau prompt fase').length, 0);
+  const inPhase = item.plan.tasks.filter(task => task.phase === 1);
+  ui.click('Lihat task fase', ui.get('phase-1'));
+  assert.equal(cardTitles(ui).length, inPhase.length);
+  ui.tab(2);
+  const [feature] = item.plan.features.filter(entry => inPhase.some(task => task.feature === entry.id));
+  const own = inPhase.filter(task => task.feature === feature.id).length;
+  ui.click(feature.name + '0/' + own + ' task selesai', ui.get('phase-1'));
+  assert.equal(ui.get('feature-filter').value, feature.id);
+  assert.equal(ui.get('phase-filter').value, '1');
+  assert.equal(cardTitles(ui).length, own);
+  ui.tab(2);
+  ui.get('copy-roadmap').events.click({});
+  await settle();
+  assert.deepEqual(ui.copied, [Model.bundleFiles(item.plan)['roadmap.md']]);
+});
+
+test('detail task memuat deskripsi, kriteria, dan pendahulunya, dan semuanya bisa diubah', () => {
+  const {item, storage} = workspace();
+  const waiting = item.plan.tasks.find(task => task.after?.length);
+  const before = item.plan.tasks.find(task => task.id === waiting.after[0]);
+  const ui = launch({storage});
+  ui.tab(3);
+  const [card] = ui.root.all(node => node.tag === 'article' && node.text.includes(waiting.title));
+  assert.match(card.text, new RegExp('Menunggu ' + waiting.after.length + ' task'));
+  ui.get('open-' + waiting.id).events.click({});
+  const body = ui.get('dialog-body');
+  for (const text of [waiting.description, ...waiting.acceptance, Model.layers[waiting.layer], Model.sizes[waiting.size], before.title]) {
+    assert.ok(body.text.includes(text), text);
+  }
+  ui.click(before.title, body);
+  assert.ok(ui.get('dialog-body').text.startsWith(before.title), 'pendahulu terbuka dari detail task');
+
+  ui.get('open-' + waiting.id).events.click({});
+  ui.get('edit-task').events.click({});
+  assert.equal(ui.get('task-description').value, waiting.description);
+  assert.equal(ui.get('task-criteria').value, waiting.acceptance.join('\n'));
+  ui.get('task-description').value = 'Ditulis ulang.';
+  ui.get('task-criteria').value = 'Satu\n\n  Dua  ';
+  ui.get('task-layer').value = '';
+  ui.get('task-size').value = '2';
+  ui.get('task-form').events.submit({preventDefault() {}});
+  const stored = saved(storage).projects[0].plan.tasks.find(task => task.id === waiting.id);
+  assert.equal(stored.description, 'Ditulis ulang.');
+  assert.deepEqual(stored.acceptance, ['Satu', 'Dua']);
+  assert.equal(stored.layer, undefined);
+  assert.equal(stored.size, 2);
+  assert.deepEqual(stored.after, waiting.after);
 });
 
 const statusInDialog = ui => ui.get('dialog-body').all(node => node.attrs['aria-label'] === 'Status task')[0];
@@ -1734,19 +1792,19 @@ test('migrasi v2 ke v3 tertunda saat penuh menjaga draf dan unsaved, serta mende
   assert.ok(saved(v1Store).projects.some(p => p.title === 'Dari tab v2'));
 });
 
-test('ruang-kerja.html hanya memuat satu modul dan patuh CSP', () => {
+test('ruang-kerja.html hanya memuat skrip tema dan satu modul, patuh CSP', () => {
   assert.deepEqual([...workspaceHtml.matchAll(/<script\b[^>]*>/g)].map(match => match[0]),
-    ['<script type="module" src="/src/client/workspace/main.ts">']);
+    ['<script src="/tema.js">', '<script type="module" src="/src/client/workspace/main.ts">']);
   assert.doesNotMatch(workspaceHtml, /\son[a-z]+=|javascript:/i);
 });
 
 test('app.js menahan model lama yang tidak kompatibel sebelum menyentuh data dan pulih saat dimuat ulang dengan model baru', () => {
   const oldModel = {...Model};
-  for (const name of ['productStages', 'diagrams', 'priorities', 'taskOrders', 'priorityOf', 'setPriority', 'setPriorities', 'sortTasks']) {
+  for (const name of ['roadmapOf', 'planDocuments', 'diagrams', 'priorities', 'taskOrders', 'priorityOf', 'setPriority', 'setPriorities', 'sortTasks']) {
     delete oldModel[name];
   }
   const missingStage = {...Model};
-  delete missingStage.productStages;
+  delete missingStage.planDocuments;
 
   const batchModel = {...Model};
   delete batchModel.scopeLimit;
@@ -1845,7 +1903,7 @@ test('SandBase muncul setelah deteksi tanpa mengganti draf, lalu membuat dan mer
   await settle();
   assert.equal(bodies[1].provider, 'sandbase');
   assert.equal(saved(storage).projects[0].plan.provider, 'sandbase');
-  assert.match(ui.get('mode').textContent, /Hasil: SandBase/);
+  assert.match(ui.get('mode').textContent, /Disusun dengan SandBase/);
 
   const before = storage.getItem(key);
   ui.send('Perjelas kriteria absensi.');
@@ -1857,7 +1915,7 @@ test('SandBase muncul setelah deteksi tanpa mengganti draf, lalu membuat dan mer
   ui.get('review-apply').events.click({});
   assert.equal(saved(storage).projects.length, 2);
   const reload = launch({storage});
-  assert.match(reload.get('mode').textContent, /Pilihan: Offline.*Hasil: SandBase/);
+  assert.match(reload.get('mode').textContent, /Disusun dengan SandBase/);
   assert.doesNotMatch(reload.get('generator').text, /SandBase/);
 });
 
@@ -1915,7 +1973,7 @@ test('SandBase menyimpan kata persetujuan sebagai koreksi dan hanya mengirim set
   assert.equal(calls, 1);
 });
 
-test('galat AI menyarankan coba lagi sekali, dan batas tunggu layar 100 detik', async () => {
+test('galat AI menyarankan coba lagi sekali, dan batas tunggu layar 210 detik', async () => {
   const advice = text => text.match(/Coba lagi atau pilih Offline\./g)?.length;
   for (const [status, error] of [[502, 'Layanan AI menolak permintaan (HTTP 500).'], [503, 'AI sementara tidak tersedia.']]) {
     const ui = chatAt(4, {fetch: async () => ({ok: false, status, json: async () => ({error})})});
@@ -1927,15 +1985,15 @@ test('galat AI menyarankan coba lagi sekali, dan batas tunggu layar 100 detik', 
   }
   let expire;
   const ui = chatAt(4, {
-    setTimeout: (run, ms) => { if (ms === 100_000) expire = run; return 1; },
+    setTimeout: (run, ms) => { if (ms === 210_000) expire = run; return 1; },
     fetch: (_, {signal}) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('dibatalkan'))))
   });
   choose(ui, 'generator', 'ai');
   ui.send('');
-  assert.ok(expire, 'batas tunggu 100 detik terpasang');
+  assert.ok(expire, 'batas tunggu 210 detik terpasang');
   expire();
   await settle();
-  assert.match(ui.get('chat-error').text, /belum merespons dalam 100 detik\./);
+  assert.match(ui.get('chat-error').text, /belum merespons dalam 210 detik\./);
   assert.equal(advice(ui.get('chat-error').text), 1);
 });
 
@@ -2013,7 +2071,7 @@ test('Astra meminta kode per panggilan, membatalkan tanpa POST, dan mempertahank
   ui.send('');
   assert.equal(calls.length, 0);
   assert.equal(ui.get('astra-code').attrs.type, 'password');
-  assert.match(ui.get('dialog-body').text, /dua panggilan AI, atau tiga.*output paling banyak US\$0,96.*sekitar US\$1,60/);
+  assert.match(ui.get('dialog-body').text, /Sekitar US\$1,50 untuk plan baru.*sekitar US\$3.*3–6 panggilan AI.*tetap bisa ditagih/);
   assert.match(ui.get('dialog-body').text, /Tanpa batas harian, dengan jeda 8 detik/);
   assert.doesNotMatch(ui.get('dialog-body').text, /kuota|per hari|WITA/i);
   const codeInput = ui.get('astra-code');
@@ -2039,7 +2097,7 @@ test('Astra meminta kode per panggilan, membatalkan tanpa POST, dan mempertahank
   sendCode();
   await settle();
   assert.equal(calls.length, 1);
-  assert.match(launch({storage, providers, fetch}).get('mode').text, /Hasil: GPT-6.3 Astra/);
+  assert.match(launch({storage, providers, fetch}).get('mode').text, /Disusun dengan GPT-6.3 Astra/);
   ui.send('Perjelas jadwal.');
   const escaped = ui.get('astra-code');
   escaped.value = code;
@@ -2195,7 +2253,7 @@ test('revisi Astra yang gagal disimpan sesudah respons dapat diunduh dan dibuka 
 
     const reader = launch({storage: memory()});
     await reader.get('import').events.change({target: {files: [{size: ui.files[0].length, text: async () => ui.files[0]}], value: ''}});
-    assert.match(reader.get('mode').text, /Baca saja\. Hasil: GPT-6.3 Astra/);
+    assert.match(reader.get('mode').text, /Baca saja\. Disusun dengan GPT-6.3 Astra/);
   }
 });
 
@@ -2258,24 +2316,24 @@ test('Astra dinonaktifkan: label dan progres bertahan saat edit manual dan reloa
   ui.get('task-' + task.id).events.change({target: {value: '2'}});
   const reloaded = launch({storage});
   await settle();
-  assert.match(reloaded.get('mode').text, /Hasil: GPT-6.3 Astra/);
+  assert.match(reloaded.get('mode').text, /Disusun dengan GPT-6.3 Astra/);
   const {plan} = saved(storage).projects[0];
   assert.equal(plan.provider, 'astra');
   assert.equal(plan.tasks.find(entry => entry.id === task.id).status, 2);
 });
 
-test('SandBase dan Astra menunggu 560 detik di layar', async () => {
+test('SandBase dan Astra menunggu 740 detik di layar', async () => {
   let expire;
   const ui = chatAt(4, {providers: async () => ({ok: true, json: async () => ({sandbase: true})}),
-    setTimeout: (run, ms) => { if (ms === 560_000) expire = run; return 1; },
+    setTimeout: (run, ms) => { if (ms === 740_000) expire = run; return 1; },
     fetch: (_, {signal}) => new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('dibatalkan'))))});
   await settle();
   choose(ui, 'generator', 'sandbase');
   ui.send('');
-  assert.ok(expire, 'batas tunggu 560 detik terpasang');
+  assert.ok(expire, 'batas tunggu 740 detik terpasang');
   expire();
   await settle();
-  assert.match(ui.get('chat-error').text, /belum merespons dalam 560 detik\./);
+  assert.match(ui.get('chat-error').text, /belum merespons dalam 740 detik\./);
 });
 
 test('plan rinci dari Worker tampil di semua tab, dan revisi AI membawa progres subfitur', async t => {
@@ -2286,13 +2344,21 @@ test('plan rinci dari Worker tampil di semua tab, dan revisi AI membawa progres 
     {name: 'tagihan', description: 'Tagihan pasar', columns: [{name: 'id', type: 'uuid', required: true, key: 'PK'}, {name: 'pengguna_id', type: 'uuid', required: true, key: 'FK', ref: 'pengguna.id'},
       {name: 'status', type: 'enum(terbit,lunas)', required: true}], indexes: ['index(status)']}],
     statuses: [{table: 'tagihan', column: 'status', transitions: [{from: 'terbit', to: 'lunas', by: 'Bendahara', condition: 'Setoran cocok'}]}]};
-  const arsitek = options => JSON.parse(options.body).messages[0].content.startsWith('Kamu arsitek data');
+  const peran = (options, nama) => JSON.parse(options.body).messages[0].content.startsWith('Kamu ' + nama);
+  const arsitek = options => peran(options, 'arsitek data');
+  // Dua task per subfitur, seperti jawaban AI di tahap terakhir. Subfitur “Batalkan tarif” sengaja dilewatkan.
+  const pekerjaan = options => ({tasks: JSON.parse(JSON.parse(options.body).messages[1].content).bagianIni.flatMap(({feature, phase, subfeatures}) =>
+    subfeatures.filter(({name}) => name !== 'Batalkan tarif').flatMap(({name}) => [
+      {ref: name + 1, feature, subfeature: name, title: 'Simpan hasil ' + name.toLowerCase(), description: 'Tulis ke tabel tagihan.', acceptance: ['Kiriman kedua ditolak.'], layer: 'Backend', size: 'Sedang', priority: 'Utama', phase, after: []},
+      {ref: name + 2, feature, subfeature: name, title: 'Tampilkan ' + name.toLowerCase(), description: 'Ambil data terbaru.', acceptance: ['Keadaan kosong punya langkah berikutnya.'], layer: 'Antarmuka', size: 'Kecil', priority: 'Normal', phase, after: [name + 1]}]))});
   t.mock.method(globalThis, 'fetch', async (_, options) => schemaDown && arsitek(options) ? new Response('x', {status: 500}) : Response.json({choices: [{message: {content: JSON.stringify(
-    arsitek(options) ? schema : {
+    arsitek(options) ? schema : peran(options, 'tech lead') ? pekerjaan(options) : {
     title: 'Retribusi', summary: 'Ringkasan versi ' + version, pages: ['Ringkasan', 'Tagihan', 'Laporan', 'Tarif'],
     features: names.map(name => ({name, description: name + ' versi ' + version, subfeatures: ['Catat', 'Periksa', 'Batalkan']
       .map(step => ({name: step + ' ' + name.toLowerCase(), description: 'Penjelasan versi ' + version}))})),
-    flow: ['Masuk', 'Catat', 'Simpan'], acceptance: ['Tagihan ganda ditolak'], technology: ['PostgreSQL']
+    flow: ['Masuk', 'Catat', 'Simpan'], acceptance: ['Tagihan ganda ditolak'], technology: ['PostgreSQL'],
+    phases: [{name: 'Tagihan berjalan', goal: 'Petugas mencatat tagihan dari ponsel.', features: names.slice(0, 3), exit: ['Satu pasar memakai aplikasi selama seminggu.']},
+      {name: 'Tarif terkelola', goal: 'Bendahara mengatur tarif sendiri.', features: names.slice(3), exit: ['Perubahan tarif tidak mengubah tagihan lama.']}]
   })}}]}));
   const env = {SANDBASE_ENABLED: '1', SANDBASE_API_KEY: 'synthetic-API-token',
     QUOTA: {prepare: () => ({bind: () => ({first: async () => ({used: 1})})})}};
@@ -2312,7 +2378,10 @@ test('plan rinci dari Worker tampil di semua tab, dan revisi AI membawa progres 
   ui.send('');
   await until(() => saved(storage).projects[0].plan);
   const {plan} = saved(storage).projects[0];
-  assert.equal(plan.tasks.length, 60);
+  // 14 subfitur berisi dua task dari AI, satu lagi memakai empat task standar dan disebut di percakapan.
+  assert.equal(plan.tasks.length, 32);
+  assert.deepEqual(plan.roadmap.map(item => item.name), ['Tagihan berjalan', 'Tarif terkelola']);
+  assert.match(saved(storage).projects[0].messages.at(-1).text, /Batalkan tarif/);
   ui.tab(1);
   const tables = ui.get('schema').all(node => node.tag === 'table');
   assert.equal(tables.length, 2);
@@ -2322,8 +2391,8 @@ test('plan rinci dari Worker tampil di semua tab, dan revisi AI membawa progres 
   ui.root.all(node => node.attrs['aria-label'] === 'Salin bagian Skema data')[0].events.click({});
   await settle();
   assert.match(ui.copied.at(-1), /^## Skema data\n\n### pengguna\n\n\| Kolom \|/);
-  for (const index of [0, 2, 4, 3]) ui.tab(index);
-  const task = plan.tasks.find(entry => entry.title === 'Bangun: Periksa laporan');
+  for (const index of [0, 2, 3]) ui.tab(index);
+  const task = plan.tasks.find(entry => entry.title === 'Simpan hasil periksa laporan');
   ui.get('task-' + task.id).events.change({target: {value: '2'}});
 
   version = 2;
@@ -2331,6 +2400,9 @@ test('plan rinci dari Worker tampil di semua tab, dan revisi AI membawa progres 
   await until(() => ui.get('review'));
   assert.match(bodies[1].previous.document, /- Laporan — Laporan versi 1\n[\s\S]*  - Periksa laporan: Penjelasan versi 1\n[\s\S]*pengguna_id uuid wajib FK → pengguna\.id/);
   assert.ok(bodies[1].previous.summary.length <= 2000);
+  // Judul task lama ikut dikirim, yang sudah dikerjakan paling depan.
+  assert.deepEqual(bodies[1].previous.tasks[0], {feature: 'Laporan', subfeature: 'Periksa laporan', title: task.title});
+  assert.equal(bodies[1].previous.tasks.length, 32);
   assert.match(ui.get('dialog-body').text, /Semua progres pada 1 task tetap terbawa/);
   ui.get('review-apply').events.click({});
   const {projects} = saved(storage);
@@ -2420,7 +2492,7 @@ test('kolom ide pertama menerima 8000 karakter dan plan tanpa skema diberi keter
   assert.equal(saved(storage).projects[0].idea, idea);
   assert.equal(ui.get('entry').attrs.maxlength, '2000');
   choose(ui, 'generator', 'sandbase');
-  assert.match(ui.get('generator-note').text, /seluruh isi PRD.*2–4 menit/);
+  assert.match(ui.get('generator-note').text, /isi PRD.*plan yang sangat besar dikirim sebagian.*2–7 menit/);
   ui.send('pakai asumsi');
   ui.send('');
   await settle();
@@ -2439,7 +2511,7 @@ test('permintaan AI yang berjalan menjaga halaman dari ditutup dan memberi tahu 
     ui.send('');
     await settle();
     assert.match(ui.get('keep-open').text, /Jangan tutup halaman ini/);
-    assert.equal(/2–4 menit/.test(ui.get('keep-open').text), mode === 'sandbase');
+    assert.equal(/2–7 menit/.test(ui.get('keep-open').text), mode === 'sandbase');
     assert.equal(ui.leave(), true);
     ui.get('new').events.click();
     assert.equal(ui.leave(), true, 'tetap dijaga saat membuka plan lain');

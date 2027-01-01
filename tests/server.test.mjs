@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker from '../src/server/index.ts';
+import Model from '../src/shared/model.ts';
 
 const site = 'https://rancangin.cuinc99.dev';
 const env = {ASSETS: {fetch: async () => new Response('<html>isi</html>', {headers: {'Content-Type': 'text/html'}})}};
@@ -40,10 +41,12 @@ test('API Cloudflare: validasi, kuota atomik, dan plan sesuai skema lokal', asyn
     }},
     AI: {async run(model, options) {
       calls++;
-      assert.equal(model, '@cf/meta/llama-3.3-70b-instruct-fp8-fast');
-      assert.equal(options.max_tokens, 1300);
+      assert.equal(model, '@cf/openai/gpt-oss-120b');
+      assert.equal(options.max_tokens, 8000);
+      assert.equal(options.reasoning_effort, 'low');
       assert.equal(options.response_format.type, 'json_schema');
-      assert.ok(Buffer.byteLength(JSON.stringify(options.messages)) <= 7000);
+      const {features, pages} = options.response_format.json_schema.properties;
+      assert.ok(features.minItems >= 3 && pages.minItems >= 2 && features.items.properties.tasks.minItems >= 2, 'kerangka kosong tidak sah menurut skema');
       assert.doesNotMatch(options.messages[1].content, /jangan kirim/);
       return result;
     }}
@@ -64,12 +67,12 @@ test('API Cloudflare: validasi, kuota atomik, dan plan sesuai skema lokal', asyn
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('Cache-Control'), 'no-store');
   assert.equal(response.headers.has('Access-Control-Allow-Origin'), false);
-  const plan = await response.json();
+  const {notes: _, ...plan} = await response.json();
   assert.ok(Model.validPlan(plan));
   assert.deepEqual(Model.cleanPlan(plan), plan);
   assert.equal(plan.source, 'ai');
   assert.equal(plan.version, 1);
-  result = spec;
+  result = {response: spec};
   const revision = await post({...payload, feedback: '🌱'.repeat(600),
     previous: {summary: '🌱'.repeat(600), version: 3}});
   assert.equal(revision.status, 200);
@@ -80,8 +83,132 @@ test('API Cloudflare: validasi, kuota atomik, dan plan sesuai skema lokal', asyn
   allowed = true;
   result = {response: {title: 'Tidak lengkap'}};
   assert.equal((await post()).status, 502);
-  assert.equal(calls, 3);
-  assert.equal(quotaCalls, 4);
+  assert.equal(calls, 4, 'jawaban yang tidak lengkap diminta ulang sekali');
+  assert.equal(quotaCalls, 4, 'pengulangan memakai slot yang sama');
+});
+
+const brief = () => ({title: 'Kasir laundry', summary: 'Kasir mencatat cucian dua cabang.', problem: 'Nota ditulis tangan.', goals: ['Nota tidak hilang'],
+  roles: [{name: 'Kasir', description: 'Menimbang dan mencetak nota'}], phases: [{name: 'Nota', goal: 'Kasir mencetak nota.', exit: ['Nota tercetak.']}, {name: 'Omzet', goal: 'Pemilik melihat omzet.', exit: ['Omzet cocok.']}],
+  features: [['Nota', 1], ['Kabar selesai', 1], ['Omzet harian', 2]].map(([name, phase]) => ({name, phase, description: 'Kelola ' + name, tasks: [
+    {title: 'Simpan ' + name + ' per cabang', description: 'Di halaman\u00a0utama, tabel `' + name + '`.', acceptance: ['Berat 3 kg diterima', 'Berat kosong ditolak'], layer: 'Data', size: 'Kecil'},
+    {title: 'Tampilkan ' + name + ' hari ini', description: 'Daftar di layar.', acceptance: ['Urut dari yang terbaru'], layer: 'Antarmuka', size: 'Besar'}]})),
+  pages: ['Kasir', 'Pemilik'], flow: ['Timbang', 'Cetak nota'], rules: ['Nota tidak dihapus'], acceptance: ['Total = berat x tarif'],
+  data: [{name: 'Nota', description: 'nomor, berat, milik satu cabang'}, {name: 'Cabang', description: 'nama'}], architecture: ['Web kasir', 'API'], technology: ['PostgreSQL'],
+  outOfScope: ['Antar jemput'], assumptions: ['Printer tersedia']});
+const openLimits = {prepare: () => ({bind: () => ({first: async () => ({used: 1})})})};
+const askCloudflare = async (run, body = {}) => {
+  const response = await request('/api/plan', {method: 'POST', headers: {Origin: site, 'Content-Type': 'application/json'},
+    body: JSON.stringify({idea: 'Kasir laundry', answers: '', feedback: '', previous: null, ...body})}, {QUOTA: openLimits, AI: {run}});
+  return {status: response.status, body: await response.json()};
+};
+const choice = value => ({choices: [{finish_reason: 'stop', message: {content: typeof value === 'string' ? value : JSON.stringify(value)}}]});
+
+test('jawaban Cloudflare AI menjadi PRD, fase, dan task yang berurutan di tiap fitur', async () => {
+  const {status, body: plan} = await askCloudflare(async () => choice(brief()));
+  assert.equal(status, 200);
+  assert.ok(Model.validPlan(plan));
+  assert.equal(plan.notes, undefined);
+  assert.deepEqual(plan.roadmap.map(phase => phase.name), ['Nota', 'Omzet']);
+  assert.deepEqual(plan.tasks.map(task => [task.feature, task.phase, task.layer, task.size]), [
+    ['f0', 0, 1, 0], ['f0', 0, 3, 2], ['f1', 0, 1, 0], ['f1', 0, 3, 2], ['f2', 1, 1, 0], ['f2', 1, 3, 2]]);
+  assert.deepEqual(plan.tasks[1].after, [plan.tasks[0].id]);
+  assert.equal(plan.tasks[2].after, undefined, 'fitur lain tidak saling menunggu');
+  assert.deepEqual(plan.tasks[0].acceptance, ['Berat 3 kg diterima', 'Berat kosong ditolak']);
+  assert.equal(plan.tasks[0].description, 'Di halaman utama, tabel Nota.');
+  assert.match(plan.prd[0], /Masalah: Nota ditulis tangan\..*Kasir: Menimbang dan mencetak nota.*Printer tersedia/s);
+  assert.match(plan.prd[1], /Aturan bisnis: Nota tidak dihapus.*Di luar versi pertama: Antar jemput/s);
+  assert.equal(plan.prd[4], '• Web kasir\n• API');
+  assert.equal(plan.prd[5], '• Nota: nomor, berat, milik satu cabang\n• Cabang: nama');
+});
+
+test('Cloudflare AI: kerangka kosong diminta ulang sekali, dan sebab kegagalan dibedakan', async t => {
+  const empty = {...brief(), features: [], pages: [], flow: []};
+  const long = {...brief(), data: [{name: 'Nota', description: 'kolom '.repeat(300)}]};
+  for (const [name, replies, status, calls, error] of [
+    ['kosong lalu utuh', [choice(empty), choice(brief())], 200, 2],
+    ['rusak lalu utuh', [choice('{"title":"Terpotong'), {response: brief()}], 200, 2],
+    ['tanpa isi', [{}, null], 502, 2, 'Jawaban AI tidak sesuai format plan.'],
+    ['teks panjang tetap diterima', [choice(long)], 200, 1],
+    ['jatah harian habis', [new Error('4006: you have used up your daily free allocation of 10,000 neurons')], 502, 1, 'Kuota harian Cloudflare AI sudah habis dan terisi lagi pukul 07.00 WIB.'],
+    ['layanan gagal', [new Error('3046: Request timeout')], 502, 1, 'Layanan AI tidak bisa dihubungi atau menolak permintaan.']
+  ]) {
+    let count = 0;
+    const result = await askCloudflare(async () => {
+      const reply = replies[count++];
+      if (reply instanceof Error) throw reply;
+      return reply;
+    });
+    assert.deepEqual([result.status, count, result.body.error], [status, calls, error], name);
+  }
+  // Kedua percobaan berbagi batas 200 detik, supaya jawaban server selalu datang sebelum layar berhenti menunggu.
+  t.mock.timers.enable({apis: ['setTimeout']});
+  let count = 0;
+  const slow = askCloudflare((_, __, {signal}) => {
+    if (++count === 1) {
+      t.mock.timers.tick(79_000);
+      return Promise.resolve(choice(empty));
+    }
+    return new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason));
+      t.mock.timers.tick(120_999);
+      assert.equal(signal.aborted, false);
+      t.mock.timers.tick(1);
+    });
+  });
+  assert.deepEqual(await slow, {status: 502, body: {error: 'Layanan AI terlalu lama merespons.'}});
+  assert.equal(count, 2);
+});
+
+test('fitur dengan nama yang hanya beda tanda baca menerima task-nya masing-masing', async () => {
+  const spec = brief();
+  spec.features[0].name = 'Kelas C++';
+  spec.features[1].name = 'Kelas C#';
+  const {body: plan} = await askCloudflare(async () => choice(spec));
+  assert.equal(plan.notes, undefined);
+  assert.deepEqual(plan.tasks.map(task => task.feature), ['f0', 'f0', 'f1', 'f1', 'f2', 'f2']);
+});
+
+test('rujukan antartask dibaca walau ditulis dengan tanda pagar', async () => {
+  const {readTasks} = await import('../src/server/plan/tasks.ts');
+  const batch = {features: [{id: 'f0', name: 'Nota', description: 'x'}], limit: 28};
+  const {tasks} = readTasks({tasks: [{ref: '1', feature: 'Nota', title: 'Simpan nota'}, {ref: '#2', feature: 'Nota', title: 'Cetak nota', after: ['#1']}, {ref: 'a-3', feature: 'Nota', title: 'Kirim nota', after: ['2']}]},
+    batch, {roadmap: [{name: 'A', goal: 'g', exit: []}]}, new Map());
+  assert.deepEqual(tasks.map(task => task.after), [undefined, ['f0-t0'], ['f0-t1']]);
+});
+
+test('C, C++, dan C# tetap dibedakan saat mencari subfitur dan menggabungkan perbaikan', async () => {
+  const {readTasks, merge} = await import('../src/server/plan/tasks.ts');
+  const sub = (id, name) => ({id, name, description: name});
+  const features = [{id: 'f0', name: 'Pemrograman', description: 'x', subfeatures: [sub('a', 'Kelas C++'), sub('b', 'Kelas C#')]}, {id: 'f1', name: 'Dasar', description: 'x', subfeatures: [sub('c', 'Kelas C')]}];
+  const batch = {features, limit: 28};
+  const read = (tasks, earlier) => readTasks({tasks}, batch, {roadmap: [{name: 'A', goal: 'g', exit: []}]}, new Map(), earlier);
+  const task = (feature, subfeature, title) => ({feature, subfeature, title, description: 'isi', acceptance: ['ok']});
+  const first = read([task('Kursus pemrograman', 'Kelas C++', 'Tambah dukungan C++')]);
+  assert.deepEqual([first.tasks.map(item => [item.feature, item.subfeature]), first.skipped], [[['f0', 'a']], []]);
+  const both = merge(first, read([task('Pemrograman', 'Kelas C++', 'Tambah dukungan C#')], first), batch);
+  assert.deepEqual(both.tasks.map(item => item.title), ['Tambah dukungan C++', 'Tambah dukungan C#']);
+});
+
+test('fase tanpa tujuan atau nama dilengkapi tanpa menggeser fase fitur lain', async () => {
+  for (const broken of [{name: 'Nota', exit: ['Nota tercetak.']}, {goal: 'Kasir mencetak nota.', exit: ['Nota tercetak.']}, 'Nota', {}]) {
+    const spec = brief();
+    spec.phases[0] = broken;
+    const {body: plan} = await askCloudflare(async () => choice(spec));
+    assert.ok(Model.validPlan(plan));
+    assert.equal(plan.roadmap.length, 2);
+    assert.ok(plan.roadmap[0].name && plan.roadmap[0].goal);
+    assert.equal(plan.roadmap[1].name, 'Omzet');
+    assert.deepEqual(plan.tasks.map(task => task.phase), [0, 0, 0, 0, 1, 1]);
+  }
+});
+
+test('fitur tanpa task dari Cloudflare AI memakai daftar baku dan disebut di catatan', async () => {
+  const spec = brief();
+  spec.features[1].tasks = [];
+  const {body: plan} = await askCloudflare(async () => choice(spec));
+  assert.ok(Model.validPlan(plan));
+  assert.deepEqual(plan.notes, ['Task untuk Kabar selesai memakai daftar baku karena belum dirinci AI.']);
+  assert.equal(plan.tasks.filter(task => task.feature === 'f1').length, 4);
 });
 
 test('SandBase opsional mengklaim kuota sebelum satu fetch model gratis dan menyaring galat', async t => {
@@ -119,7 +246,12 @@ test('SandBase opsional mengklaim kuota sebelum satu fetch model gratis dan meny
       assert.match(body.messages[0].content, /snake_case.*decimal\(15,2\).*sesi perangkat, jejak audit, dan riwayat tarif.*A wajib punya FK ke B.*langkah antara.*jangan membuat tabel bernama statuses.*"tables"/);
       return Response.json({choices: [{message: {content: JSON.stringify(schemaSpec())}}]});
     }
-    assert.match(body.messages[0].content, /target waktu, kinerja, kapasitas.*\[ISI\].*SETIAP kebutuhan.*pages, tidak boleh lebih dari 8, dahulukan layar inti.*nama halaman singkat maksimal 60 karakter.*Semua kunci dari title sampai summary wajib diisi.*summary ditulis paling akhir.*\{"title":"","roles".*"subfeatures".*"security":\[""\],"summary":""\}$/);
+    if (taskStage(options)) {
+      events[events.length - 1] = 'task';
+      assert.match(body.messages[0].content, /hanya fitur di bagianIni.*\[ISI\].*Contoh buruk.*Dilarang mengulang pola judul.*nama tabel dan kolom persis.*taskLama.*\{"tasks":\[\{"ref"/);
+      return Response.json({choices: [{message: {content: JSON.stringify(taskSpec(options))}}]});
+    }
+    assert.match(body.messages[0].content, /target waktu, kinerja, kapasitas.*\[ISI\].*SETIAP kebutuhan.*pages, tidak boleh lebih dari 8, dahulukan layar inti.*nama halaman singkat maksimal 60 karakter.*Semua kunci dari title sampai summary wajib diisi.*summary ditulis paling akhir.*\{"title":"","problem".*"roles".*"phases".*"subfeatures".*"security":\[""\],"summary":""\}$/);
     assert.doesNotMatch(body.messages[0].content, /entities/);
     return Response.json({choices: [{message: {content}}]});
   });
@@ -151,7 +283,7 @@ test('SandBase opsional mengklaim kuota sebelum satu fetch model gratis dan meny
   assert.equal(plan.source, 'ai');
   assert.equal(plan.provider, 'sandbase');
   assert.equal(plan.version, 4);
-  assert.deepEqual(events, ['quota', 'quota', 'fetch', 'skema'], 'dua tahap memakai satu slot kuota');
+  assert.deepEqual(events, ['quota', 'quota', 'fetch', 'skema', 'task'], 'tiga tahap memakai satu slot kuota');
   content = JSON.stringify({...spec, acceptance: 'a'.repeat(301)});
   const longer = await post();
   assert.equal(longer.status, 200);
@@ -164,7 +296,7 @@ test('SandBase opsional mengklaim kuota sebelum satu fetch model gratis dan meny
     assert.equal(error.status, 502);
     assert.deepEqual(await error.json(), {error: 'Jawaban AI tidak sesuai format plan.'});
   }
-  assert.equal(upstream.mock.callCount(), 10, 'isi berahasia tidak diulang, bidang kosong dicoba tiga kali, tahap skema tidak dipanggil');
+  assert.equal(upstream.mock.callCount(), 13, 'isi berahasia tidak diulang, bidang kosong dicoba tiga kali, tahap skema tidak dipanggil');
 });
 
 test('prompt besar ditolak sebelum kuota pada kedua penyedia, dan prompt kecil tetap utuh', async t => {
@@ -187,17 +319,23 @@ test('prompt besar ditolak sebelum kuota pada kedua penyedia, dan prompt kecil t
       claims++;
       return {bind: () => ({first: async () => ({used: 1})})};
     }},
-    AI: {run: async (_, {messages}) => { check(messages); return spec; }}};
+    AI: {run: async (_, {messages}) => { check(messages); return {response: spec}; }}};
   t.mock.method(globalThis, 'fetch', async (_, options) => {
+    if (taskStage(options)) {
+      calls++;
+      const {ide, klarifikasi, revisi} = JSON.parse(JSON.parse(options.body).messages[1].content);
+      assert.deepEqual([ide, klarifikasi, revisi], [short.idea, short.answers, short.feedback]);
+      return Response.json({choices: [{message: {content: JSON.stringify(taskSpec(options))}}]});
+    }
     check(JSON.parse(options.body).messages);
     return Response.json({choices: [{message: {content: JSON.stringify(schemaStage(options) ? schemaSpec() : spec)}}]});
   });
   const post = payload => request('/api/plan', {
     method: 'POST', headers: {Origin: site, 'Content-Type': 'application/json'}, body: JSON.stringify(payload)
   }, env);
-  for (const [provider, document] of [[undefined, undefined], ['sandbase', '日'.repeat(36000)]]) {
-    for (const character of ['a', '日']) {
-      const payload = {provider, idea: 'Portal ' + character.repeat(1993),
+  for (const [provider, characters, length, document] of [[undefined, ['日'], 7900], ['sandbase', ['a', '日'], 1993, '日'.repeat(36000)]]) {
+    for (const character of characters) {
+      const payload = {provider, idea: 'Portal ' + character.repeat(length),
         answers: 'A'.repeat(1790) + '\nJangan aktifkan pembayaran.', feedback: 'R'.repeat(2000),
         previous: {summary: 'S'.repeat(1900), version: 1, document}};
       const response = await post(payload);
@@ -209,7 +347,7 @@ test('prompt besar ditolak sebelum kuota pada kedua penyedia, dan prompt kecil t
   assert.equal(calls, 0);
   for (const provider of [undefined, 'sandbase']) assert.equal((await post({...short, provider})).status, 200);
   assert.equal(claims, 2);
-  assert.equal(calls, 3, 'SandBase memakai dua tahap');
+  assert.equal(calls, 4, 'SandBase memakai tiga tahap');
 });
 
 test('Astra opsional: autentikasi sebelum kuota, row 2, model tetap, tanpa kebocoran atau fallback', async t => {
@@ -240,7 +378,7 @@ test('Astra opsional: autentikasi sebelum kuota, row 2, model tetap, tanpa keboc
     assert.ok(!options.body.includes(code));
     const {messages, ...settings} = JSON.parse(options.body);
     assert.equal(JSON.parse(messages[1].content).ide, 'Portal sekolah');
-    const content = JSON.stringify(schemaStage(options) ? schemaSpec() : spec);
+    const content = JSON.stringify(schemaStage(options) ? schemaSpec() : taskStage(options) ? taskSpec(options) : spec);
     assert.deepEqual(settings, {model: 'openai/gpt-6.3-astra', reasoning_effort: 'low',
       max_completion_tokens: 8000, response_format: {type: 'json_object'}});
     return Response.json({choices: [{message: {content}}]}, {status: upstreamStatus});
@@ -269,14 +407,14 @@ test('Astra opsional: autentikasi sebelum kuota, row 2, model tetap, tanpa keboc
   allowed = false;
   assert.equal((await post(code)).status, 429);
   assert.equal(claims, 3);
-  assert.equal(outbound, 3, 'dua tahap yang berhasil dan satu yang ditolak');
+  assert.equal(outbound, 4, 'tiga tahap yang berhasil dan satu yang ditolak');
 
   env.ASTRA_DISABLED = '1';
   assert.deepEqual(await (await request('/api/providers', {}, env)).json(), {sandbase: false});
   assert.equal((await post(code)).status, 503);
   assert.equal((await post('synthetic-wrong-code')).status, 503);
   assert.equal(claims, 3, 'kuota tidak disentuh saat dinonaktifkan');
-  assert.equal(outbound, 3);
+  assert.equal(outbound, 4);
   env.ASTRA_DISABLED = '0';
   assert.deepEqual(await (await request('/api/providers', {}, env)).json(), {sandbase: false, astra: true});
 });
@@ -311,7 +449,7 @@ test('502 SandBase membedakan sebab dengan teks tetap, menolak 3xx, dan menunggu
     [async () => ({ok: true, status: 200, text: async () => { throw new Error(leak); }}), unreachable],
     ...[301, 302, 303, 307, 308].map(status => [async () => new Response(leak, {status, headers: {Location: 'https://evil.example/' + secret}}),
       'Layanan AI menolak permintaan (HTTP ' + status + ').']),
-    [async () => new Response(leak, {status: 429}), 'Layanan AI menolak permintaan (HTTP 429).', 3],
+    [async () => new Response(leak, {status: 429}), 'Layanan AI sedang sibuk (HTTP 429).', 6],
     [async () => new Response(leak), format, 3],
     [async () => Response.json({choices: []}), format, 3],
     [async () => Response.json({choices: [{message: {content: leak}}]}), format],
@@ -362,16 +500,19 @@ test('502 Cloudflare AI membedakan layanan gagal, format salah, dan galat kuota'
   }
 });
 
-const feature = (name, subfeatures) => ({name, description: 'Kelola ' + name.toLowerCase() + ' daerah.',
+const feature = (name, subfeatures, phase = 1) => ({name, phase, description: 'Kelola ' + name.toLowerCase() + ' daerah.',
   subfeatures: subfeatures.map(item => ({name: item, description: 'Petugas menjalankan ' + item.toLowerCase() + ' lalu sistem mencatat hasilnya.'}))});
 const detailedSpec = () => ({title: 'Sistem Retribusi Daerah', summary: 'Petugas menagih retribusi pasar.\nBendahara mencocokkan setoran.',
+  problem: 'Setoran dicatat di kertas.', goals: ['Setoran cocok tanpa hitung ulang'], metrics: ['Selisih setoran per hari, target 0'], assumptions: ['Petugas memakai ponsel'],
+  phases: [{name: 'Fase 1: Penagihan pasar', goal: 'Petugas menagih tanpa kertas.', exit: ['Satu pasar berjalan seminggu.']},
+    {name: 'Rekap setoran', goal: 'Bendahara mencocokkan setoran harian.', exit: ['Selisih nol.']}],
   roles: [{name: 'Petugas', description: 'Mencatat pembayaran di lapangan', flow: ['Masuk', 'Pilih objek', 'Catat bayar']},
     {name: 'Bendahara', description: 'Memeriksa setoran harian', flow: ['Buka rekap', 'Cocokkan setoran']}],
   features: [feature('Wajib retribusi', ['Pendaftaran wajib', 'Pencarian wajib', 'Riwayat perubahan']),
     feature('Tarif', ['Daftar tarif', 'Masa berlaku tarif', 'Persetujuan tarif']),
     feature('Tagihan', ['Terbit tagihan', 'Denda terlambat', 'Pembatalan tagihan']),
     feature('Pembayaran', ['Catat pembayaran', 'Bukti bayar', 'Koreksi pembayaran']),
-    feature('Laporan', ['Rekap harian', 'Tunggakan', 'Ekspor laporan'])],
+    feature('Laporan', ['Rekap harian', 'Tunggakan', 'Ekspor laporan'], 2)],
   pages: ['Ringkasan', 'Wajib retribusi', 'Tagihan', 'Laporan'], flow: ['Daftarkan wajib', 'Terbitkan tagihan', 'Catat pembayaran'],
   acceptance: ['Tagihan ganda pada periode sama ditolak', 'Rekap harian sama dengan jumlah bukti bayar'],
   rules: ['Denda [ISI] persen per bulan'], failures: ['Koneksi putus: simpan draf lalu kirim ulang'], outOfScope: ['Pembayaran daring'],
@@ -379,6 +520,16 @@ const detailedSpec = () => ({title: 'Sistem Retribusi Daerah', summary: 'Petugas
   technology: ['PostgreSQL: transaksi konsisten'], security: ['Bendahara tidak dapat mengubah bukti bayar']});
 
 const schemaStage = options => JSON.parse(options.body).messages[0].content.startsWith('Kamu arsitek data');
+const taskStage = options => JSON.parse(options.body).messages[0].content.startsWith('Kamu tech lead');
+// Dua task untuk tiap subfitur yang diminta, dengan judul dan kriteria sendiri.
+const taskSpec = options => {
+  const {bagianIni} = JSON.parse(JSON.parse(options.body).messages[1].content);
+  return {tasks: bagianIni.flatMap(({feature, phase, subfeatures}) => (subfeatures.length ? subfeatures : [{name: ''}]).flatMap(({name}) => [
+    {ref: feature + name + 1, feature, subfeature: name, title: 'Simpan ' + (name || feature) + ' dengan pemeriksaan ganda', description: 'Tulis ke tabel tagihan.',
+      acceptance: ['Kiriman kedua ditolak.', 'Data lama tidak berubah.'], layer: 'Backend', size: 'Sedang', priority: 'Utama', phase, after: []},
+    {ref: feature + name + 2, feature, subfeature: name, title: 'Tampilkan hasil ' + (name || feature) + ' di layar petugas', description: 'Ambil data terbaru.',
+      acceptance: ['Keadaan kosong punya langkah berikutnya.'], layer: 'Antarmuka', size: 'Kecil', priority: 'Normal', phase, after: [feature + name + 1]}]))};
+};
 const id = {name: 'id', type: 'uuid', required: true, key: 'PK'};
 const schemaSpec = () => ({tables: [
   {name: 'pengguna', description: 'Akun petugas dan bendahara', columns: [id, {name: 'nama', type: 'varchar(150)', required: true}, {name: 'pin_hash', type: 'text', required: true, note: 'Hanya hash'}], indexes: ['unique(nama)']},
@@ -392,12 +543,18 @@ const schemaSpec = () => ({tables: [
 function detailedApi(t) {
   const secret = 'fake-sandbase-secret-for-test';
   // schemas berisi jawaban tahap 2 secara berurutan; jawaban terakhir dipakai ulang. Fungsi dijalankan apa adanya.
-  const state = {spec: detailedSpec(), schemas: [schemaSpec()], sent: [], claims: 0, secret};
+  // Panggilan tahap task dicatat terpisah di taskCalls; tasks boleh diganti fungsi lain.
+  const state = {spec: detailedSpec(), schemas: [schemaSpec()], tasks: taskSpec, sent: [], taskCalls: [], claims: 0, secret};
   const env = {SANDBASE_ENABLED: '1', SANDBASE_API_KEY: secret, ASTRA_TEST_CODE: 'synthetic-Astra-code',
     QUOTA: {prepare() { state.claims++; return {bind: () => ({first: async () => ({used: 1})})}; }},
-    AI: {run: async () => state.spec}};
+    AI: {run: async () => ({response: state.spec})}};
   state.env = env;
   t.mock.method(globalThis, 'fetch', async (_, options) => {
+    if (taskStage(options)) {
+      state.taskCalls.push(JSON.parse(options.body).messages);
+      const reply = state.tasks(options);
+      return reply instanceof Response ? reply : Response.json({choices: [{finish_reason: 'stop', message: {content: typeof reply === 'string' ? reply : JSON.stringify(reply)}}]});
+    }
     const second = schemaStage(options);
     state.sent.push({schema: second, messages: JSON.parse(options.body).messages});
     const reply = !second ? state.spec : state.schemas.length > 1 ? state.schemas.shift() : state.schemas[0];
@@ -427,7 +584,7 @@ test('tanpa batas harian: SQL asli hanya menahan jeda 8 detik, terpisah untuk As
     flow: 'Pilih kelas.', technology: 'Web', data: 'Kelas', acceptance: 'Guru bisa mencatat.'};
   const env = {SANDBASE_ENABLED: '1', SANDBASE_API_KEY: 'synthetic-API-token', ASTRA_TEST_CODE: code,
     QUOTA: {prepare: sql => ({bind: (...values) => ({first: async () => db.prepare(sql).get(...values) ?? null})})},
-    AI: {run: async () => spec}};
+    AI: {run: async () => ({response: spec})}};
   t.mock.method(globalThis, 'fetch', async () => Response.json({choices: [{message: {content: JSON.stringify(spec)}}]}));
   let now = Date.UTC(2026, 11, 24, 1);
   t.mock.method(Date, 'now', () => now);
@@ -493,14 +650,18 @@ test('hasil rinci mengisi tujuh bagian PRD, subfitur, dan task yang terhubung', 
     assert.deepEqual(Model.cleanPlan(plan), plan, 'tidak ada subfitur atau tautan task yang dibuang');
     assert.equal(plan.provider, provider);
     assert.equal(plan.features.length, 5);
-    assert.equal(plan.tasks.length, 15 * 4);
-    for (const f of plan.features) for (const item of f.subfeatures) {
+    assert.equal(plan.tasks.length, 15 * 2);
+    assert.equal(plan.notes, undefined, 'tidak ada catatan bila semua subfitur dirinci');
+    assert.deepEqual(plan.roadmap.map(phase => phase.name), ['Penagihan pasar', 'Rekap setoran']);
+    for (const [index, f] of plan.features.entries()) for (const item of f.subfeatures) {
       const tasks = plan.tasks.filter(task => task.subfeature === item.id);
-      assert.deepEqual(tasks.map(task => task.phase), [0, 1, 2, 2]);
-      assert.ok(tasks.every(task => task.feature === f.id && task.title.includes(item.name)));
+      assert.deepEqual(tasks.map(task => task.phase), index < 4 ? [0, 0] : [1, 1], 'fase mengikuti fiturnya');
+      assert.ok(tasks.every(task => task.feature === f.id && task.title.includes(item.name) && task.description && task.acceptance.length));
+      assert.deepEqual(tasks.map(task => [Model.layers[task.layer], Model.sizes[task.size], Model.priorities[Model.priorityOf(task)]]), [['Backend', 'Sedang', 'Utama'], ['Antarmuka', 'Kecil', 'Normal']]);
+      assert.deepEqual(tasks[1].after, [tasks[0].id]);
     }
     const [overview, needs, features, flow, architecture, data, technology] = plan.prd;
-    assert.match(overview, /Pengguna utama: Petugas, Bendahara\.[\s\S]*• Bendahara: Memeriksa setoran/);
+    assert.match(overview, /Pengguna utama: Petugas, Bendahara\.[\s\S]*Masalah: Setoran dicatat di kertas[\s\S]*Tujuan: Setoran[\s\S]*Ukuran keberhasilan: Selisih[\s\S]*• Bendahara: Memeriksa setoran[\s\S]*Asumsi yang perlu dikonfirmasi: Petugas/);
     assert.match(needs, /Kriteria penerimaan:\n• Tagihan ganda[\s\S]*Aturan bisnis: Denda \[ISI\][\s\S]*Kasus gagal: Koneksi[\s\S]*Di luar versi pertama: Pembayaran daring/);
     assert.match(features, /• Denda terlambat: /);
     assert.match(flow, /^Daftarkan wajib → Terbitkan tagihan → Catat pembayaran\n\nAlur per peran:\n• Petugas: Masuk → Pilih objek/);
@@ -537,7 +698,7 @@ test('PRD panjang tidak dipotong dan tetap bisa dipakai di semua ekspor', async 
   assert.doesNotMatch(plan.prd[1] + plan.prd[0], /…/);
   assert.equal(plan.features.length, 10);
   assert.equal(new Set(plan.features.map(f => f.name.toLowerCase())).size, 10);
-  assert.equal(plan.tasks.length, 160);
+  assert.equal(plan.tasks.length, 80);
 
   const project = {...Model.fresh(), title: plan.title, plan};
   const raw = Model.exchange(project);
@@ -909,7 +1070,7 @@ test('panggilan ulang tidak dimulai bila bisa melewati waktu tunggu layar', asyn
     assert.equal((await api.post()).status, 502);
     assert.equal(api.sent.length, calls, seconds + ' detik');
   }
-  // Tahap 1 selesai pada detik 180. Ulangan skema hanya dimulai sampai detik 360.
+  // Tahap 1 selesai pada detik 180. Ulangan skema hanya dimulai sampai detik 360, supaya tahap task masih muat.
   for (const [seconds, calls] of [[180, 3], [181, 2]]) {
     api.sent.length = 0;
     api.spec = slow(detailedSpec(), 180);
@@ -929,6 +1090,8 @@ test('SandBase yang sibuk dicoba lagi dengan jeda di tiap tahap dalam satu slot,
   const schema = send(schemaSpec());
   const broken = schemaSpec();
   broken.tables[2].columns[1].ref = 'setoran.id';
+  const pauses = [5000, 15000, 30000, 45000, 60000];
+  const busy = pauses.map(() => http(503));
   const run = async (specs, schemas, provider = 'sandbase') => {
     api.sent.length = waits.length = api.claims = 0;
     api.spec = () => specs.shift()();
@@ -941,16 +1104,18 @@ test('SandBase yang sibuk dicoba lagi dengan jeda di tiap tahap dalam satu slot,
   };
   for (const [name, specs, schemas, status, calls, expected, tables] of [
     ['kedua tahap pulih', [http(503), http(429), spec], [http(502), http(503), schema], 200, 6, [5000, 15000, 5000, 15000], 3],
-    ['tahap 1 tetap sibuk', [http(503), http(503), http(503), spec], [schema], 502, 3, [5000, 15000], undefined],
-    ['tahap 2 tetap sibuk', [spec], [http(503), http(503), http(503), schema], 200, 4, [5000, 15000], undefined],
-    ['jatah jeda dihitung per tahap', [http(503), partial, http(503), partial, http(503), spec], [schema], 502, 5, [5000, 15000], undefined],
+    ['tahap 1 tetap sibuk', [...busy, http(503), spec], [schema], 502, 6, pauses, undefined],
+    ['tahap 2 tetap sibuk', [spec], [http(503)], 200, 1 + 6 + 6, [...pauses, ...pauses], undefined],
+    ['skema menyusul setelah tahap task', [spec], [...busy, http(503), schema], 200, 8, pauses, 3],
+    ['pulih di percobaan terakhir', [...busy, spec], [schema], 200, 7, pauses, 3],
+    ['jatah jeda dihitung per tahap', [http(503), http(503), http(503), partial, http(503), http(503), http(503), spec], [schema], 502, 7, pauses, undefined],
     ['sibuk saat perbaikan skema', [spec], [send(broken), http(503), schema], 200, 4, [5000], 3],
     ['galat lain tidak diulang', [http(500), spec], [schema], 502, 1, [], undefined]
   ]) {
     const result = await run(specs, schemas);
     assert.deepEqual([result.status, result.calls, result.waits, result.tables], [status, calls, expected, tables], name);
-    if (name === 'tahap 1 tetap sibuk') assert.equal(result.body.error, 'Layanan AI menolak permintaan (HTTP 503).');
-    if (name === 'tahap 2 tetap sibuk') assert.match(result.body.prd[5], /^Skema data belum tersusun\. Layanan AI menolak permintaan \(HTTP 503\)\./);
+    if (name === 'tahap 1 tetap sibuk') assert.equal(result.body.error, 'Layanan AI sedang sibuk (HTTP 503).');
+    if (name === 'tahap 2 tetap sibuk') assert.match(result.body.prd[5], /^Skema data belum tersusun\. Layanan AI sedang sibuk \(HTTP 503\)\./);
   }
   for (const status of [429, 502, 503]) {
     let result = await run([http(status), spec], [schema], 'astra');
@@ -960,7 +1125,7 @@ test('SandBase yang sibuk dicoba lagi dengan jeda di tiap tahap dalam satu slot,
   }
 });
 
-test('jeda saat SandBase sibuk ikut dihitung dalam batas 540 detik', async t => {
+test('jeda saat SandBase sibuk ikut dihitung dalam batas 720 detik', async t => {
   const api = detailedApi(t);
   let now = 1_800_000_000_000;
   t.mock.method(Date, 'now', () => now);
@@ -969,7 +1134,7 @@ test('jeda saat SandBase sibuk ikut dihitung dalam batas 540 detik', async t => 
     now += seconds * 1000;
     return reply ? Response.json({choices: [{message: {content: JSON.stringify(reply)}}]}) : new Response('x', {status: 503});
   };
-  // Tahap 1 harus menyisakan dua panggilan: ulangan dimulai paling lambat detik 180, termasuk jeda 5 detik.
+  // Tahap 1 harus menyisakan tiga panggilan: ulangan dimulai paling lambat detik 180, termasuk jeda 5 detik.
   for (const [seconds, status, calls] of [[175, 200, 3], [176, 502, 1]]) {
     api.sent.length = 0;
     const replies = [after(seconds), after(1, detailedSpec())];
@@ -978,9 +1143,16 @@ test('jeda saat SandBase sibuk ikut dihitung dalam batas 540 detik', async t => 
     assert.equal((await api.post()).status, status);
     assert.equal(api.sent.length, calls, seconds + ' detik');
   }
-  // Tahap 2 cukup menyisakan satu panggilan: ulangan dimulai paling lambat detik 360.
-  for (const [seconds, calls] of [[175, 3], [176, 2]]) {
+  // Tahap 2 harus menyisakan dua panggilan: ulangan dimulai paling lambat detik 360. Lewat dari itu skema dicoba lagi
+  // setelah tahap task, paling lambat detik 540.
+  for (const [seconds, tasks, calls] of [[175, 0, 3], [176, 184, 3], [176, 185, 2]]) {
     api.sent.length = 0;
+    let wait = tasks * 1000;
+    api.tasks = options => {
+      now += wait;
+      wait = 0;
+      return taskSpec(options);
+    };
     api.spec = after(180, detailedSpec());
     api.schemas = [after(seconds), after(1, schemaSpec())];
     const plan = await api.plan();
@@ -1043,18 +1215,21 @@ test('revisi mengirim isi plan lama ke kedua tahap dan menyaring rahasia di dala
   assert.equal(api.claims, before);
 });
 
-test('format pendek lama menghasilkan plan yang sama dengan jalur Cloudflare, dan bidang rinci boleh kosong', async t => {
+test('format pendek lama diterima kedua jalur, dan bidang rinci boleh kosong', async t => {
   const api = detailedApi(t);
   api.spec = {title: 'Portal sekolah', summary: 'Kelola kelas.', pages: ['Kelas', 'Jadwal'],
     features: ['Absensi', 'Jadwal', 'Tugas'].map(name => ({name, description: 'Kelola ' + name})),
     flow: 'Pilih kelas. Lalu catat.', technology: 'Web', data: 'Kelas dan siswa', acceptance: 'Guru bisa mencatat.'};
-  const {provider, schema, ...plan} = await api.plan();
+  const {provider, schema, notes, ...plan} = await api.plan();
   assert.equal(provider, 'sandbase');
   assert.ok(schema);
-  const cloudflare = await api.plan({provider: 'cloudflare'});
+  const {notes: _, ...cloudflare} = await api.plan({provider: 'cloudflare'});
   assert.equal(cloudflare.schema, undefined);
+  assert.ok(Model.validPlan(plan) && Model.validPlan(cloudflare));
   plan.prd[5] = cloudflare.prd[5];
-  assert.deepEqual(plan, cloudflare, 'selain skema, hasilnya sama');
+  assert.deepEqual({...plan, tasks: 0}, {...cloudflare, tasks: 0}, 'selain skema dan task, hasilnya sama');
+  assert.equal(cloudflare.tasks.length, 3 * 4, 'tanpa task dari AI dipakai daftar kerja baku');
+  assert.equal(plan.tasks.length, 3 * 2, 'SandBase merinci task sendiri');
 
   const {roles, rules, failures, outOfScope, architecture, security, ...core} = detailedSpec();
   api.spec = core;
@@ -1083,16 +1258,18 @@ test('hasil rinci tetap ditolak bila rusak, bidang inti kosong, terlalu besar, a
   }
 });
 
-test('ide 8000 karakter diterima jalur rinci dan ditolak jelas oleh Cloudflare AI sebelum kuota', async t => {
+test('ide 8000 karakter diterima semua jalur, dan kelebihan konteks ditolak jelas sebelum kuota', async t => {
   const api = detailedApi(t);
   const idea = 'i'.repeat(8000);
-  await api.plan({idea, answers: 'j'.repeat(2000), feedback: 'r'.repeat(2000), previous: {summary: 's'.repeat(2000), version: 1, document: 'd\n'.repeat(20000)}});
+  const full = {idea, answers: 'j'.repeat(2000), feedback: 'r'.repeat(2000), previous: {summary: 's'.repeat(2000), version: 1, document: 'd\n'.repeat(20000)}};
+  await api.plan(full);
+  await api.plan({...full, provider: 'cloudflare'});
   for (const {messages} of api.sent) assert.equal(JSON.parse(messages[1].content).ide, idea);
   assert.equal((await api.post({idea: idea + 'i'})).status, 400);
-  const response = await api.post({provider: 'cloudflare', idea});
+  const response = await api.post({provider: 'cloudflare', idea: '日'.repeat(8000)});
   assert.equal(response.status, 413);
   assert.match((await response.json()).error, /terlalu panjang untuk Cloudflare AI.*Pilih SandBase/);
-  assert.equal(api.claims, 1);
+  assert.equal(api.claims, 2);
 });
 
 test('bungkus blok kode dikupas dan jawaban yang terpotong diberi pesan khusus', async t => {
@@ -1173,4 +1350,254 @@ test('alamat publik dilayani penuh, sedangkan host lain dan Origin silang ditola
     assert.equal((await post(base, base)).status, 404, host);
   }
   assert.equal(runs, 0);
+});
+
+test('tahap task membagi fitur, membawa konteks tiap kelompok, dan menyatukan hasilnya', async t => {
+  const api = detailedApi(t);
+  const features = ['A', 'B', 'C', 'D', 'E', 'F'].map((name, index) => feature('Fitur ' + name, ['satu', 'dua', 'tiga', 'empat'].map(step => name + ' ' + step), index < 4 ? 1 : 2));
+  api.spec = {...detailedSpec(), features};
+  const plan = await api.plan();
+  const sent = api.taskCalls.map(([, user]) => JSON.parse(user.content));
+  assert.deepEqual(sent.map(item => item.bagianIni.length), [2, 2, 2], 'sekitar delapan subfitur tiap panggilan');
+  assert.deepEqual(sent.flatMap(item => item.bagianIni.map(f => [f.feature, f.phase])), features.map(f => [f.name, f.phase]));
+  for (const item of sent) {
+    assert.equal(item.bagianIni.length + item.fiturLain.length, 6);
+    assert.ok(item.skema.some(line => line.startsWith('tagihan: ')), 'nama tabel dan kolom ikut dikirim');
+    assert.deepEqual(item.fase.map(phase => phase.nomor), [1, 2]);
+    assert.ok(!('data' in item.spesifikasi) && item.spesifikasi.rules.length);
+  }
+  assert.deepEqual(sent.map(item => item.tambahan.length), [1, 0, 1], 'fondasi di kelompok pertama, rilis di kelompok terakhir');
+  assert.equal(plan.tasks.length, 6 * 4 * 2);
+  assert.equal(new Set(plan.tasks.map(task => task.id)).size, plan.tasks.length);
+  assert.ok(Model.validPlan(plan));
+});
+
+test('subfitur yang terlewat diisi daftar baku dan diberitahukan di luar isi plan', async t => {
+  const api = detailedApi(t);
+  api.tasks = options => ({tasks: taskSpec(options).tasks.filter(task => task.subfeature !== 'Ekspor laporan')});
+  const {notes, ...plan} = await api.plan();
+  const gap = plan.features.at(-1).subfeatures.find(item => item.name === 'Ekspor laporan');
+  assert.equal(plan.tasks.filter(task => task.subfeature === gap.id).length, 4);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /^Task untuk Ekspor laporan memakai daftar baku/);
+  assert.ok(Model.validPlan(plan));
+  assert.equal('notes' in Model.cleanPlan({...plan, notes}), false);
+});
+
+// Spesifikasi dengan dua fitur; tasks adalah jawaban tahap 3 secara berurutan, yang terakhir dipakai ulang.
+function taskApi(t, ...replies) {
+  const api = detailedApi(t);
+  api.spec = {...detailedSpec(), features: [feature('Login', ['Kata sandi', 'OTP']), feature('Tagihan', ['Terbit tagihan'], 2)]};
+  api.tasks = () => ({tasks: replies.length > 1 ? replies.shift() : replies[0]});
+  return api;
+}
+const written = (feature, subfeature, title, more = {}) => ({ref: title, feature, subfeature, title, description: 'Isi ' + title, acceptance: ['Bisa diperiksa: ' + title], layer: 'Backend', size: 'Kecil', phase: 1, after: [], ...more});
+const fullTasks = () => [['Login', 'Kata sandi'], ['Login', 'OTP'], ['Tagihan', 'Terbit tagihan']].flatMap(([owner, item]) => [written(owner, item, 'Simpan ' + item), written(owner, item, 'Uji ' + item, {layer: 'Pengujian'})]);
+
+test('task dengan fitur yang tidak dikenal dilewati dan diberitahukan, bukan dititipkan ke fitur lain', async t => {
+  const stray = written('Pengiriman', '', 'Kirim paket');
+  for (const provider of ['sandbase', 'astra']) {
+    const api = taskApi(t, [...fullTasks(), stray]);
+    const {notes, ...plan} = await api.plan({provider});
+    assert.ok(Model.validPlan(plan));
+    assert.equal(plan.tasks.length, 6);
+    assert.equal(plan.tasks.some(task => task.title === 'Kirim paket'), false);
+    assert.deepEqual(notes, ['1 task dari AI dilewati karena fiturnya tidak ada di plan ini: “Kirim paket”.']);
+    assert.equal(api.taskCalls.length, provider === 'astra' ? 1 : 2, 'hanya SandBase yang meminta perbaikan');
+  }
+  // Fitur yang semua tasknya salah alamat tetap mendapat daftar kerja.
+  const {notes, ...plan} = await taskApi(t, [...fullTasks().slice(0, 4), stray]).plan({provider: 'astra'});
+  const billing = plan.features.find(item => item.name === 'Tagihan');
+  assert.equal(plan.tasks.filter(task => task.feature === billing.id).length, 4);
+  assert.match(notes[0], /^Task untuk Tagihan memakai daftar baku/);
+});
+
+test('jawaban task yang belum lengkap diminta diperbaiki sekali, lalu dilengkapi dengan pemberitahuan', async t => {
+  const bare = (owner, item) => ({feature: owner, subfeature: item, title: 'Kerjakan ' + item});
+  const thin = [bare('Login', 'Kata sandi'), bare('Login', 'OTP'), ...fullTasks().slice(4)];
+
+  const fixed = ['Kata sandi', 'OTP'].flatMap(item => [written('Login', item, 'Kerjakan ' + item), written('Login', item, 'Uji ' + item)]);
+  const repaired = taskApi(t, thin, fixed);
+  const good = await repaired.plan();
+  assert.equal(good.notes, undefined);
+  assert.deepEqual(good.tasks.map(task => task.title), ['Kerjakan Kata sandi', 'Kerjakan OTP', 'Uji Kata sandi', 'Uji OTP', 'Simpan Terbit tagihan', 'Uji Terbit tagihan']);
+  assert.equal(repaired.taskCalls.length, 2);
+  const [, , answer, request] = repaired.taskCalls[1];
+  assert.deepEqual(JSON.parse(answer.content).tasks, thin);
+  assert.match(request.content, /^Yang masih kurang:[\s\S]*Subfitur "OTP" di fitur "Login" baru punya 1 task; perlu 2–4\.[\s\S]*Task "Kerjakan OTP" belum punya description atau acceptance/);
+
+  for (const [provider, calls] of [['sandbase', 2], ['astra', 1]]) {
+    const api = taskApi(t, thin);
+    const {notes, ...plan} = await api.plan({provider});
+    assert.equal(api.taskCalls.length, calls);
+    assert.ok(Model.validPlan(plan));
+    for (const item of plan.features[0].subfeatures) {
+      const own = plan.tasks.filter(task => task.subfeature === item.id);
+      assert.deepEqual(own.map(task => task.title), ['Kerjakan ' + item.name, 'Uji alur utama dan pemulihan kesalahan ' + item.name]);
+      assert.ok(own.every(task => task.description && task.acceptance.length >= 2));
+      assert.deepEqual(own[1].after, [own[0].id]);
+    }
+    assert.equal(notes.length, 1);
+    assert.match(notes[0], /^Rincian AI untuk Kata sandi, OTP belum lengkap/);
+  }
+
+  // Perbaikan yang lebih buruk atau rusak tidak menggantikan jawaban pertama.
+  for (const worse of [[written('Login', 'OTP', 'Sisa satu')], []]) {
+    const plan = await taskApi(t, thin, worse).plan();
+    assert.ok(plan.tasks.some(task => task.title === 'Kerjakan Kata sandi'));
+    assert.ok(plan.tasks.some(task => task.title === 'Simpan Terbit tagihan'));
+  }
+
+  // Subfitur yang hanya punya task uji mendapat task pembuatannya, dan ujinya dikerjakan paling akhir.
+  const {notes, ...plan} = await taskApi(t, [...fullTasks().filter(task => task.title !== 'Simpan OTP')]).plan({provider: 'astra'});
+  const otp = plan.features[0].subfeatures[1];
+  const own = plan.tasks.filter(task => task.subfeature === otp.id);
+  assert.equal(own.length, 4);
+  assert.equal(own.at(-1).title, 'Uji OTP');
+  assert.deepEqual(own.at(-1).after, [own.at(-2).id]);
+  assert.match(notes[0], /^Rincian AI untuk OTP belum lengkap/);
+});
+
+test('jawaban perbaikan digabung tanpa membuang task yang sudah lengkap', async t => {
+  const titles = plan => plan.tasks.map(task => task.title);
+  // Perbaikan hanya memuat sebagian task lama: yang tidak ditulis ulang tetap ada.
+  const first = [...fullTasks(), written('Login', 'OTP', 'Batasi percobaan OTP'), written('Pengiriman', '', 'Kirim paket')];
+  const kept = await taskApi(t, first, fullTasks().slice(0, 2)).plan();
+  assert.deepEqual(titles(kept).toSorted(), first.slice(0, 7).map(task => task.title).toSorted());
+  assert.match(kept.notes[0], /^1 task dari AI dilewati/);
+
+  // Task yang salah alamat dipakai setelah fiturnya dibetulkan, dan boleh menunggu task dari jawaban pertama.
+  const moved = await taskApi(t, first, [written('Tagihan', 'Terbit tagihan', 'Kirim paket', {after: ['Simpan Terbit tagihan']})]).plan();
+  assert.equal(moved.notes, undefined);
+  const parcel = moved.tasks.find(task => task.title === 'Kirim paket');
+  assert.deepEqual(parcel.after, [moved.tasks.find(task => task.title === 'Simpan Terbit tagihan').id]);
+  assert.equal(new Set(moved.tasks.map(task => task.id)).size, moved.tasks.length);
+
+  // Task berjudul saja dilengkapi di tempat, dan urutan dari jawaban pertama menang atas urutan terbalik di perbaikan.
+  for (const flip of [false, true]) {
+    const pair = [{ref: 'a', feature: 'Login', subfeature: 'OTP', title: 'Simpan OTP'}, written('Login', 'OTP', 'Uji OTP', {after: ['a']})];
+    const rest = fullTasks().filter(task => task.subfeature !== 'OTP');
+    const plan = await taskApi(t, [...flip ? pair.toReversed() : pair, ...rest], [written('Login', 'OTP', 'Simpan OTP', {ref: 'b', after: ['Uji OTP', 'Simpan Kata sandi']})]).plan();
+    assert.ok(Model.validPlan(plan));
+    assert.equal(plan.notes, undefined);
+    const [store, check, password] = ['Simpan OTP', 'Uji OTP', 'Simpan Kata sandi'].map(title => plan.tasks.find(task => task.title === title));
+    assert.equal(store.description, 'Isi Simpan OTP');
+    assert.deepEqual([store.after, check.after], [[password.id], [store.id]]);
+  }
+
+  // Perbaikan dengan judul lain tidak membuang task berjudul saja, apalagi yang ditunggu task lain.
+  const needed = await taskApi(t, [{ref: 'tabel', feature: 'Login', subfeature: 'OTP', title: 'Buat tabel OTP'}, written('Login', 'OTP', 'Simpan OTP', {after: ['tabel']}),
+    ...fullTasks().filter(task => task.subfeature !== 'OTP')], [written('Login', 'OTP', 'Uji OTP')]).plan();
+  const table = needed.tasks.find(task => task.title === 'Buat tabel OTP');
+  assert.ok(table.description && table.acceptance.length);
+  assert.deepEqual(needed.tasks.find(task => task.title === 'Simpan OTP').after, [table.id]);
+  assert.ok(needed.tasks.some(task => task.title === 'Uji OTP'));
+  assert.match(needed.notes[0], /^Rincian AI untuk OTP belum lengkap/);
+
+  // Jawaban yang terpotong dilanjutkan, bukan diulang dari awal.
+  const cutOff = taskApi(t, []);
+  const text = JSON.stringify({tasks: fullTasks()});
+  const answers = [Response.json({choices: [{finish_reason: 'length', message: {content: text.slice(0, text.indexOf('Simpan OTP'))}}]}), {tasks: fullTasks().slice(2)}];
+  cutOff.tasks = () => answers.shift();
+  const whole = await cutOff.plan();
+  assert.equal(whole.notes, undefined);
+  assert.deepEqual(titles(whole), fullTasks().map(task => task.title));
+});
+
+test('rincian yang sudah ditulis AI bertahan walau perbaikannya tidak menyebutnya', async t => {
+  const partial = {ref: 'api', feature: 'Login', subfeature: 'OTP', title: 'Buat API', description: 'Kirim kode lewat SMS.', after: ['Buat tabel'], layer: 'Backend', size: 'Besar', phase: 1};
+  const first = [written('Login', 'OTP', 'Buat tabel'), partial, ...fullTasks().filter(task => task.subfeature !== 'OTP')];
+  const find = (plan, title) => plan.tasks.find(task => task.title === title);
+
+  // Perbaikan hanya menambah task lain: task yang setengah jadi tetap ada, dilengkapi, dan diberitahukan.
+  const other = await taskApi(t, first, [written('Login', 'OTP', 'Uji login')]).plan();
+  assert.equal(find(other, 'Buat API').description, partial.description);
+  assert.deepEqual(find(other, 'Buat API').after, [find(other, 'Buat tabel').id]);
+  assert.ok(find(other, 'Buat API').acceptance.length && find(other, 'Uji login'));
+  assert.match(other.notes[0], /^Rincian AI untuk OTP belum lengkap/);
+
+  // Perbaikan dengan judul yang sama hanya mengisi yang kosong.
+  const filled = await taskApi(t, first, [written('Login', 'OTP', 'Buat API', {description: 'Versi lain', acceptance: ['Kode kedaluwarsa ditolak.'], size: 'Kecil'})]).plan();
+  assert.equal(filled.notes, undefined);
+  const api = find(filled, 'Buat API');
+  assert.deepEqual([api.description, api.acceptance, Model.sizes[api.size], api.after], [partial.description, ['Kode kedaluwarsa ditolak.'], 'Besar', [find(filled, 'Buat tabel').id]]);
+
+  // Judul yang dilewati dari kedua jawaban disebut semuanya, masing-masing sekali.
+  const {notes} = await taskApi(t, [...fullTasks(), written('Asing', '', 'Unggah')], [written('Asing', '', 'Unduh'), written('Asing', '', 'unggah')]).plan();
+  assert.equal(notes.length, 1);
+  assert.match(notes[0], /^2 task dari AI dilewati .+“unggah”, “Unduh”\.$/i);
+});
+
+test('judul yang sama di subfitur berbeda tetap dua pekerjaan', async t => {
+  const shared = item => [written('Login', item, 'Periksa masukan', {ref: item + 1}), written('Login', item, 'Uji ' + item)];
+  const plan = await taskApi(t, [...shared('Kata sandi'), ...shared('OTP'), ...fullTasks().slice(4)]).plan({provider: 'astra'});
+  assert.equal(plan.notes, undefined);
+  assert.deepEqual(plan.tasks.filter(task => task.title === 'Periksa masukan').map(task => task.subfeature), plan.features[0].subfeatures.map(item => item.id));
+});
+
+test('kelompok yang semua tasknya salah alamat tetap menyebut judul yang dilewati', async t => {
+  for (const provider of ['sandbase', 'astra']) {
+    const {notes, ...plan} = await taskApi(t, [written('Pengiriman', '', 'Kirim paket')]).plan({provider});
+    assert.ok(Model.validPlan(plan));
+    assert.equal(plan.tasks.length, 3 * 4);
+    assert.match(notes[0], /^Task untuk Login, Tagihan memakai daftar baku/);
+    assert.equal(notes[1], '1 task dari AI dilewati karena fiturnya tidak ada di plan ini: “Kirim paket”.');
+  }
+});
+
+test('tahap task yang gagal tidak menghapus spesifikasi dan skema yang sudah jadi', async t => {
+  for (const [provider, calls] of [['sandbase', 2], ['astra', 1]]) {
+    const api = detailedApi(t);
+    api.tasks = () => 'bukan json';
+    const {notes, ...plan} = await api.plan({provider});
+    assert.ok(plan.schema && Model.validPlan(plan));
+    assert.equal(api.taskCalls.length, 3 * calls, 'hanya SandBase yang mengulang');
+    assert.equal(plan.tasks.length, 15 * 4, 'seluruh subfitur punya task');
+    assert.match(notes[0], /^Task untuk Wajib retribusi, Tarif, .+ memakai daftar baku/);
+  }
+});
+
+test('jawaban task yang terpotong tetap memakai task yang sudah utuh', async t => {
+  const api = detailedApi(t);
+  api.tasks = options => {
+    const text = JSON.stringify(taskSpec(options));
+    return Response.json({choices: [{finish_reason: 'length', message: {content: text.slice(0, Math.floor(text.length * .6))}}]});
+  };
+  const {notes, ...plan} = await api.plan();
+  assert.ok(Model.validPlan(plan));
+  assert.ok(plan.tasks.some(task => task.title.startsWith('Simpan ')), 'task utuh sebelum potongan dipakai');
+  assert.ok(plan.tasks.some(task => task.title.startsWith('Tetapkan ')), 'sisanya daftar baku');
+  for (const item of plan.features.flatMap(f => f.subfeatures)) assert.ok(plan.tasks.some(task => task.subfeature === item.id), item.name);
+  assert.ok(notes.length);
+});
+
+test('task AI dirapikan: nama yang mirip, fase di luar batas, ketergantungan berputar, dan judul kembar', async t => {
+  const api = detailedApi(t);
+  const task = (ref, more = {}) => ({ref, feature: 'laporan', subfeature: 'REKAP harian.', title: 'Judul ' + ref, description: 'Isi', acceptance: ['Bisa diperiksa.'], phase: 2, after: [], ...more});
+  api.spec = {...detailedSpec(), features: [feature('Tagihan', ['Terbitkan tagihan']), feature('Pembayaran', ['Catat setoran']), feature('Laporan', ['Rekap harian'], 2)]};
+  api.tasks = () => ({tasks: [task('a', {after: ['c'], layer: 'frontend', size: 'kecil', priority: 'utama'}), task('b', {after: ['a', 'b', 'tidak-ada']}), task('c', {after: ['b'], layer: 'aneh', size: '?'}),
+    task('d', {title: 'judul A'}), task('e', {phase: 9, subfeature: 'lain'}), task('f', {feature: 'asing', subfeature: 'Catat setoran', phase: 1}), {title: ''}, null, 'x']});
+  const plan = await api.plan();
+  assert.ok(Model.validPlan(plan));
+  const byTitle = new Map(plan.tasks.map(item => [item.title, item]));
+  const [a, b, c, e, f] = ['a', 'b', 'c', 'e', 'f'].map(ref => byTitle.get('Judul ' + ref));
+  const report = plan.features.find(item => item.name === 'Laporan');
+  assert.deepEqual([a.feature, a.subfeature, a.priority, Model.layers[a.layer], Model.sizes[a.size]], [report.id, report.subfeatures[0].id, 0, 'Antarmuka', 'Kecil']);
+  assert.equal(byTitle.has('judul A'), false, 'judul kembar dibuang');
+  assert.deepEqual([a.after, b.after, c.after], [[c.id], [a.id], undefined], 'ketergantungan yang membentuk putaran dilepas');
+  assert.equal(e.phase, plan.roadmap.length - 1);
+  assert.equal(e.subfeature, undefined);
+  assert.equal(f.feature, plan.features.find(item => item.name === 'Pembayaran').id, 'fitur dikenali dari subfiturnya');
+});
+
+test('revisi mengirim judul task lama ke kelompok fiturnya saja', async t => {
+  const api = detailedApi(t);
+  const tasks = [{feature: 'Laporan', subfeature: 'Rekap harian', title: 'Cocokkan rekap dengan kas'}, {feature: 'Tagihan lama', subfeature: '', title: 'Tidak punya pasangan'}];
+  await api.plan({feedback: 'Tambah ekspor', previous: {summary: 'Lama', version: 2, document: 'Fitur lama', tasks}});
+  const sent = api.taskCalls.map(([, user]) => JSON.parse(user.content));
+  assert.ok(sent.every(item => item.revisi === 'Tambah ekspor'));
+  assert.deepEqual(sent.flatMap(item => item.taskLama), ['Laporan › Rekap harian › Cocokkan rekap dengan kas']);
+  for (const bad of [[{feature: 'x'}], [{feature: 'x', subfeature: '', title: 1}], 'x', Array(1001).fill(tasks[0])]) {
+    assert.equal((await api.post({feedback: 'x', previous: {summary: 'Lama', version: 2, tasks: bad}})).status, 400);
+  }
 });

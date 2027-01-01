@@ -2,24 +2,15 @@ import {Hono} from 'hono';
 import type {App, Bindings} from '../env.ts';
 import {astraAvailable, authorizeAstra, cloudflareAvailable, sandbaseAvailable, validAstraCode} from '../providers.ts';
 import {claimSlot} from '../quota.ts';
-import {toPlan} from './build.ts';
+import {briefPlan} from './brief.ts';
 import {detailedPlan} from './detailed.ts';
 import {failures, PublicError} from './errors.ts';
 import {readInput, type PlanInput} from './input.ts';
 import {promptFor} from './prompts.ts';
 import {byteLength, containsText} from './text.ts';
 
-const model = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-const text = {type: 'string'};
-const properties = {
-  title: text, summary: text,
-  features: {type: 'array', items: {type: 'object', properties: {name: text, description: text}, required: ['name', 'description']}},
-  pages: {type: 'array', items: text},
-  flow: text, technology: text, data: text, acceptance: text
-};
-const answerSchema = {type: 'object', properties, required: Object.keys(properties)};
 // Batas rinci menampung ide 8000 karakter dan isi plan lama. app.js memendekkan isi plan lama agar tetap di bawahnya.
-const contextLimits = {cloudflare: 7000, detailed: 96 * 1024};
+const contextLimits = {cloudflare: 20 * 1024, detailed: 96 * 1024};
 const encoder = new TextEncoder();
 
 // Browser umumnya memutus permintaan yang sekitar 300 detik tidak menerima byte. Baris baru berkala menjaga sambungan
@@ -79,12 +70,12 @@ export const planRoute = new Hono<App>().post('/', async c => {
     const secrets = [validAstraCode(env.ASTRA_TEST_CODE) && env.ASTRA_TEST_CODE.length >= 16 ? env.ASTRA_TEST_CODE : '',
       env.SANDBASE_API_KEY?.trim() ?? ''].filter(Boolean);
     const containsSecret = (value: string) => secrets.some(secret => value.includes(secret));
-    if ([input.idea, input.answers, input.feedback, input.previous?.summary ?? '', input.previous?.document ?? ''].some(containsSecret)) {
+    if ([input.idea, input.answers, input.feedback, input.previous?.summary ?? '', input.previous?.document ?? '', JSON.stringify(input.previous?.tasks ?? [])].some(containsSecret)) {
       return c.json({error: 'Hapus kode uji atau kredensial dari masukan plan.'}, 400);
     }
     if (byteLength(JSON.stringify(messages)) > (detailed ? contextLimits.detailed : contextLimits.cloudflare)) {
       return c.json({error: detailed ? 'Konteks AI terlalu panjang. Persingkat ide, jawaban, atau revisi.'
-        : 'Masukan terlalu panjang untuk Cloudflare AI (batas 7.000 byte). Pilih SandBase bila tersedia, atau persingkat ide, jawaban, atau revisi.'}, 413);
+        : 'Masukan terlalu panjang untuk Cloudflare AI. Pilih SandBase bila tersedia, atau persingkat ide, jawaban, atau revisi.'}, 413);
     }
     if (!await claimSlot(env, astra)) return c.json({error: 'Tunggu 8 detik lalu coba lagi.'}, 429);
     if (detailed) {
@@ -98,12 +89,8 @@ export const planRoute = new Hono<App>().post('/', async c => {
         }
       });
     }
-    failure = failures.unreachable;
-    // Sinyal ini berbunyi saat pengguna membatalkan atau menutup tab, lewat enable_request_signal di wrangler.jsonc.
-    const result = await env.AI.run(model, {messages, temperature: 0.15, max_tokens: 1300,
-      response_format: {type: 'json_schema', json_schema: answerSchema}}, {signal: c.req.raw.signal});
+    const plan = await briefPlan(env.AI, messages, input.previous, containsSecret, c.req.raw.signal);
     failure = failures.format;
-    const plan = toPlan(result, input.previous);
     if (containsText(plan, containsSecret)) throw new Error();
     return c.json(plan);
   } catch (error) {

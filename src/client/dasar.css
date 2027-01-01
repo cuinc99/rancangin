@@ -6,83 +6,115 @@
   font-display: swap;
 }
 
+/* Tema mengikuti sistem sampai pengguna memilih sendiri lewat tombol tema (public/tema.js). */
+:root { color-scheme: light dark; }
+:root[data-tema=terang] { color-scheme: light; }
+:root[data-tema=gelap] { color-scheme: dark; }
+
+/* Nilai pertama untuk tema terang, kedua untuk tema gelap. Warna baru ditambahkan di sini, bukan di komponen. */
 :root {
-  color-scheme: dark;
+  /* Navy: 0 meja, 1 isi panel, 2 benda di dalam panel, 3 yang sedang disentuh. */
+  --tinta-0: light-dark(#e3e9f7, #0d1536);
+  --tinta-1: light-dark(#f6f8fd, #17214a);
+  --tinta-2: light-dark(#ffffff, #212d5e);
+  --tinta-3: light-dark(#dbe3f5, #2d3b74);
+  --isian: light-dark(#ffffff, #0d1536);
+  --garis: light-dark(rgb(27 37 71 / .13), rgb(160 182 255 / .14));
+  --garis-kuat: light-dark(rgb(27 37 71 / .26), rgb(160 182 255 / .28));
+  --batas-isian: light-dark(rgb(27 37 71 / .52), rgb(160 182 255 / .5));
 
-  /* Navy: 0 meja, 1 isi map, 2 benda di dalam map, 3 yang sedang disentuh. */
-  --tinta-0: #0d1536;
-  --tinta-1: #17214a;
-  --tinta-2: #212d5e;
-  --tinta-3: #2d3b74;
-  --garis: rgb(160 182 255 / .14);
-  --garis-kuat: rgb(160 182 255 / .28);
+  --teks: light-dark(#1b2547, #eef2ff);
+  --redup: light-dark(#4b5781, #b4c0e6);
+  --samar: light-dark(#55618b, #97a4d2);
 
-  --teks: #eef2ff;
-  --redup: #b4c0e6;
-  --samar: #97a4d2;
+  /* Warna utama, pink. Hanya untuk aksi utama, fokus, dan penanda posisi. */
+  --utama: light-dark(#db2777, #ff5fa8);
+  --utama-sentuh: light-dark(#be185d, #ff8cc2);
+  --utama-teks: light-dark(#b0155f, #ff9cc8);
+  --di-utama: light-dark(#ffffff, #2a0619);
+  --utama-tipis: light-dark(rgb(219 39 119 / .09), rgb(255 95 168 / .14));
+  --cahaya: light-dark(#ff4da6, #ffd6e9);
+  /* Pendar di balik tulisan tombol. Di tema terang sama dengan warna tombolnya, supaya tulisan putih tetap terbaca. */
+  --pendar: light-dark(#db2777, #ffd6e9);
 
-  /* Oranye hanya untuk aksi utama, fokus, dan penanda posisi. */
-  --oranye: #ff7a45;
-  --oranye-terang: #ff9a6e;
-  --di-oranye: #210e05;
-  --oranye-tipis: rgb(255 122 69 / .13);
+  /* Kubus di logo dan di gambar beranda: sisi atas, kiri, kanan, dan bagian dalam. Logo di HTML dan favicon.svg memakai nilai yang sama. */
+  --kubus-atas: #ff9ccb;
+  --kubus-kiri: #f0468f;
+  --kubus-kanan: #b81763;
+  --kubus-dalam: #5c0a33;
 
-  /* Status task. Selalu ditemani tulisan, tidak pernah berdiri sendiri. */
-  --belum: #97a4d2;
-  --jalan: #74b8ff;
-  --selesai: #5bd8a6;
-  --gagal: #ff8f98;
+  /* Status task. Selalu ditemani tulisan, tidak pernah berdiri sendiri. Gagal condong ke bata supaya tidak tertukar dengan warna utama. */
+  --belum: light-dark(#6a769f, #97a4d2);
+  --jalan: light-dark(#1766b5, #74b8ff);
+  --selesai: light-dark(#0f7a4d, #5bd8a6);
+  --gagal: light-dark(#ad3412, #ffa07f);
 
   --sudut-s: 6px;
   --sudut-m: 9px;
   --sudut-l: 14px;
-  /* Map: isian bersudut 9px di dalam bantalan 10px dan garis 1px, jadi sudut luarnya 20px. */
+  /* Panel: kartu bersudut 9px di dalam bantalan 10px dan garis 1px, jadi sudut luarnya 20px. */
   --sudut-map: 20px;
 
+  /* Kartu terangkat: cincin tipis menggantikan garis, bayangan pendek memberi jarak. */
+  --gelap: light-dark(rgb(27 37 71 / .22), rgb(3 7 20 / .8));
+  --angkat: 0 0 0 1px light-dark(rgb(27 37 71 / .09), rgb(160 182 255 / .11)), 0 1px 2px light-dark(rgb(27 37 71 / .08), rgb(3 7 20 / .5)), 0 8px 16px -12px var(--gelap);
+  --melayang: 0 30px 80px -20px light-dark(rgb(27 37 71 / .45), rgb(3 7 20 / .9));
+  --tirai: light-dark(rgb(27 37 71 / .42), rgb(5 9 22 / .74));
+
   --cepat: 140ms cubic-bezier(.2, 0, 0, 1);
+  --masuk: 260ms cubic-bezier(.2, .8, .2, 1);
   --huruf: "Jakarta", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --huruf-mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 
   /* Alur meteran, garis penghubung, dan kisi kanvas. Kisi hanya di kanvas yang bisa digeser, supaya gerakannya terbaca. */
-  --alur: rgb(160 182 255 / .18);
-  --garis-peta: rgb(160 182 255 / .45);
+  --alur: light-dark(rgb(27 37 71 / .13), rgb(160 182 255 / .18));
+  --garis-peta: light-dark(rgb(27 37 71 / .42), rgb(160 182 255 / .45));
+  --garis-kisi: light-dark(rgb(27 37 71 / .06), rgb(160 182 255 / .06));
   --kisi:
-    linear-gradient(rgb(160 182 255 / .06) 1px, transparent 1px) 0 0 / 24px 24px,
-    linear-gradient(90deg, rgb(160 182 255 / .06) 1px, transparent 1px) 0 0 / 24px 24px;
-}
-
-/* Kertas: hasil yang diserahkan ke orang lain (PRD, mockup). Token yang sama, nilainya untuk latar terang. */
-.kertas {
-  color-scheme: light;
-  --tinta-0: #e6ebf8;
-  --tinta-1: #f4f6fc;
-  --tinta-2: #ffffff;
-  --tinta-3: #dbe2f4;
-  --garis: rgb(27 37 71 / .14);
-  --garis-kuat: rgb(27 37 71 / .3);
-  --batas-isian: rgb(27 37 71 / .55);
-  --teks: #1b2547;
-  --redup: #4f5b85;
-  --samar: #5d6994;
-  --oranye-terang: #ae3d0c;
-  --oranye-tipis: rgb(255 122 69 / .16);
-  --alur: rgb(27 37 71 / .14);
-  --garis-peta: rgb(27 37 71 / .42);
-  --kisi:
-    linear-gradient(rgb(27 37 71 / .05) 1px, transparent 1px) 0 0 / 24px 24px,
-    linear-gradient(90deg, rgb(27 37 71 / .05) 1px, transparent 1px) 0 0 / 24px 24px;
-  background: var(--tinta-1);
-  color: var(--teks);
+    linear-gradient(var(--garis-kisi) 1px, transparent 1px) 0 0 / 24px 24px,
+    linear-gradient(90deg, var(--garis-kisi) 1px, transparent 1px) 0 0 / 24px 24px;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; background: var(--tinta-0); }
 body { margin: 0; font-family: var(--huruf); color: var(--teks); background: var(--tinta-0); word-spacing: .08em; -webkit-font-smoothing: antialiased; }
 [hidden] { display: none !important; }
-:focus-visible { outline: 2px solid var(--oranye-terang); outline-offset: 2px; }
-::selection { background: rgb(255 122 69 / .38); }
+:focus-visible { outline: 2px solid var(--utama-teks); outline-offset: 2px; }
+::selection { background: color-mix(in srgb, var(--utama) 32%, transparent); }
 .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+/* Tombol tema memperlihatkan tema tujuan: matahari saat gelap, bulan saat terang. */
+[data-tema=terang] .ikon-matahari, :root:not([data-tema=terang]) .ikon-bulan { display: none; }
+
+/* Cahaya yang mengitari tepi tombol utama, ditambah pendar lembut di belakang tulisannya.
+   Kartu pilihan memakai cincin yang sama, tetapi baru menyala saat disentuh kursor atau difokuskan. */
+@property --putaran { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes kitari { to { --putaran: 1turn; } }
+.accent, .cahaya { position: relative; isolation: isolate; }
+.document, .choice, .contoh-kartu { position: relative; }
+:is(.accent, .cahaya, .document, .choice, .contoh-kartu)::before, :is(.accent, .cahaya)::after {
+  content: ""; position: absolute; pointer-events: none;
+  background: conic-gradient(from var(--putaran), transparent 0 36%, color-mix(in srgb, var(--utama) 75%, transparent) 58%, var(--cahaya) 72%, color-mix(in srgb, var(--utama) 75%, transparent) 84%, transparent 98%);
+  animation: kitari 3.6s linear infinite;
+}
+:is(.accent, .cahaya, .document, .choice, .contoh-kartu)::before {
+  inset: calc(-1px - var(--jarak-cahaya, 2px)); padding: 2px; border-radius: calc(var(--sudut-cahaya, var(--sudut-m)) + var(--jarak-cahaya, 2px));
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+:is(.accent, .cahaya)::after { --cahaya: var(--pendar); inset: -3px; z-index: -1; border-radius: var(--sudut-l); filter: blur(9px); opacity: .5; }
+:is(.accent, .cahaya):disabled::before, :is(.accent, .cahaya):disabled::after { display: none; }
+:is(.document, .choice, .contoh-kartu) { --jarak-cahaya: 0px; }
+:is(.document, .choice, .contoh-kartu)::before { opacity: 0; animation-play-state: paused; transition: opacity var(--cepat); }
+:is(.document, .choice, .contoh-kartu):focus-visible::before { opacity: 1; animation-play-state: running; }
+@media (hover: hover) { :is(.document, .choice, .contoh-kartu):hover::before { opacity: 1; animation-play-state: running; } }
+
+/* Beranda dan ruang kerja saling memudar, sementara logonya tetap di tempat. Aturan @view-transition ada di <head> kedua halaman:
+   dari berkas ini peramban kadang membacanya terlambat dan membatalkan transisinya. */
+.brand { view-transition-name: merek; }
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 220ms; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
+@media (forced-colors: active) { :is(.accent, .cahaya, .document, .choice, .contoh-kartu)::before, :is(.accent, .cahaya)::after { display: none; } }

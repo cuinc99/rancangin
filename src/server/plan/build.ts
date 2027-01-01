@@ -1,38 +1,30 @@
-import {z} from 'zod';
-import type {Feature, Plan, Task} from '../../shared/types.ts';
-import {nonempty, type PlanInput} from './input.ts';
-import {block, bullets, byteLength, clip, entries, entry, itemLimit, line, named, object, paragraphs, uniqueNames, type Fields} from './text.ts';
-
-const name = nonempty(100);
-const body = nonempty(600);
-// Jawaban pendek dari Cloudflare AI. Batasnya sama dengan yang diminta di instruksi.
-const shortSpec = z.object({
-  title: name, summary: nonempty(800),
-  flow: body, technology: body, data: body, acceptance: body,
-  pages: z.array(name).min(2).max(5),
-  features: z.array(z.object({name, description: nonempty(360)})).min(3).max(5)
-    .refine(items => new Set(items.map(item => item.name.toLowerCase())).size === items.length)
-});
+import {standardRoadmap} from '../../shared/pekerjaan.ts';
+import type {Feature, Phase, Plan} from '../../shared/types.ts';
+import type {PlanInput} from './input.ts';
+import {plainTasks} from './tasks.ts';
+import {block, bullets, clip, entries, entry, itemLimit, line, named, object, paragraphs, uniqueNames, type Fields} from './text.ts';
 
 const plainArchitecture = 'Pisahkan antarmuka, aturan aplikasi, dan penyimpanan. Validasi masukan sebelum menyimpan.';
-const featureTasks = (f: Feature): Task[] => ['Definisikan kebutuhan', 'Rancang prototipe', 'Implementasikan', 'Uji kriteria penerimaan']
-  .map((step, i) => ({id: f.id + '-' + i, title: step + ' · ' + f.name, feature: f.id, phase: Math.min(i, 2), status: 0}));
 
-/** Menyusun plan dari jawaban pendek. Melempar bila bentuknya tidak sesuai. */
-export function toPlan(result: unknown, previous: PlanInput['previous']): Plan {
-  let raw = object(result) && 'response' in result ? result.response : result;
-  if (typeof raw === 'string') {
-    if (byteLength(raw) > 8192) throw new Error();
-    raw = JSON.parse(raw);
+/** Fase dari jawaban AI beserta fase tiap fitur. Tanpa fase yang terbaca, fitur dibagi berurutan. */
+function readPhases(spec: Fields, features: Feature[], pages: string[]): {roadmap: Phase[]; phaseOf: Map<string, number>} {
+  const numbers = named(spec.features).map(item => Number(line(item.phase)));
+  // Fase tanpa tujuan atau tanpa nama dilengkapi, bukan dibuang: nomor fase di tiap fitur menunjuk urutan aslinya.
+  const roadmap = (Array.isArray(spec.phases) ? spec.phases : []).slice(0, 6).map((value, i): Phase => {
+    const item: Fields = object(value) ? value : {name: value};
+    const own = features.filter((_, j) => numbers[j] === i + 1).map(feature => feature.name).join(', ');
+    const name = line(item.name).replace(/^fase\s*\d+\s*[:.–—-]\s*/i, '') || line(item.name);
+    return {name: clip(name || own || entry(item.goal) || 'Lanjutan', 100), goal: clip(entry(item.goal) || 'Yang bisa dipakai setelah fase ini: ' + (own || name || 'lanjutan fase sebelumnya') + '.', 1000),
+      exit: entries(item.exit).slice(0, 8).map(text => clip(text, 600))};
+  });
+  if (!named(spec.phases).some(item => entry(item.goal))) {
+    const standard = standardRoadmap(features, pages);
+    return {roadmap: standard.roadmap, phaseOf: new Map(features.map((feature, i) => [feature.id, standard.owner[i]!]))};
   }
-  const spec = shortSpec.parse(raw);
-  const features = spec.features.map((f, i): Feature => ({id: 'f' + i, name: f.name, description: f.description}));
-  return {title: spec.title, summary: spec.summary, source: 'ai', version: previous ? previous.version + 1 : 1,
-    prdSchema: 2, pages: spec.pages, features, tasks: features.flatMap(featureTasks), prd: [
-      spec.summary, 'Kriteria penerimaan: ' + spec.acceptance,
-      features.map(f => f.name + ' — ' + f.description).join('\n'), spec.flow,
-      plainArchitecture, spec.data, spec.technology
-    ]};
+  return {roadmap, phaseOf: new Map(features.map((feature, i) => {
+    const phase = numbers[i]!;
+    return [feature.id, Number.isInteger(phase) && phase >= 1 ? Math.min(phase, roadmap.length) - 1 : Math.floor(i * roadmap.length / features.length)];
+  }))};
 }
 
 // Browser menolak bagian PRD di atas 100.000 karakter. Rincian subfitur tetap ada di daftar fitur bila dilepas dari sini.
@@ -47,7 +39,8 @@ function featureSection(features: Feature[]): string {
 
 // Hasil sudah memakai kuota atau biaya, jadi bidang rinci boleh kosong.
 // Yang tetap ditolak: JSON rusak, bidang inti kosong, dan isi yang memuat rahasia.
-export function toDetailedPlan(spec: Fields, previous: PlanInput['previous']): Plan {
+// Task diisi daftar baku lebih dulu; tahap task menggantinya.
+export function toDetailedPlan(spec: Fields, previous: PlanInput['previous']): {plan: Plan; phaseOf: Map<string, number>} {
   const body = (value: unknown) => typeof value === 'string' ? value.trim() : '';
   const title = clip(line(spec.title), 100);
   const summary = clip(body(spec.summary), 4000);
@@ -83,24 +76,24 @@ export function toDetailedPlan(spec: Fields, previous: PlanInput['previous']): P
   const architecture = entries(spec.architecture);
   const security = entries(spec.security);
   const technology = entries(spec.technology);
+  const {roadmap, phaseOf} = readPhases(spec, features, pages);
   if (!title || !summary || !features.length || !pages.length || !flow.length || !acceptance.length ||
       !technology.length) throw new Error();
-  // Judul hanya memakai nama subfitur agar progres tetap cocok saat revisi menulis ulang penjelasannya.
-  const tasks = features.flatMap((f): Task[] => f.subfeatures ? f.subfeatures.flatMap(item => ([
-    ['Tetapkan aturan, data, dan kasus gagal: ', 0], ['Rancang layar dan pesan kesalahan: ', 1], ['Bangun: ', 2], ['Uji masukan benar dan salah: ', 2]
-  ] as const).map(([step, phase], i) => ({id: item.id + '-' + i, title: step + item.name, feature: f.id, subfeature: item.id, phase, status: 0}))) : featureTasks(f));
-  return {title, summary, source: 'ai', version: previous ? previous.version + 1 : 1, prdSchema: 2, pages, features, tasks, prd: [
+  const tasks = features.flatMap(feature => plainTasks(feature, phaseOf.get(feature.id) ?? 0));
+  return {phaseOf, plan: {title, summary, source: 'ai', version: previous ? previous.version + 1 : 1, prdSchema: 2, pages, features, tasks, roadmap, prd: [
     paragraphs(summary, roles.length && 'Pengguna utama: ' + roles.map(role => role.name).join(', ') + '.',
-      block('Peran pengguna', roles.filter(role => role.description).map(role => role.name + ': ' + role.description))),
+      body(spec.problem) && 'Masalah: ' + clip(body(spec.problem), itemLimit), block('Tujuan', entries(spec.goals)), block('Ukuran keberhasilan', entries(spec.metrics)),
+      block('Peran pengguna', roles.filter(role => role.description).map(role => role.name + ': ' + role.description)),
+      block('Asumsi yang perlu dikonfirmasi', entries(spec.assumptions))),
     paragraphs(block('Kriteria penerimaan', acceptance), block('Aturan bisnis', rules),
-      block('Kasus gagal', failureCases), block('Di luar versi pertama', outOfScope)),
+      block('Kasus gagal', failureCases), block('Kebutuhan nonfungsional', entries(spec.nonFunctional)), block('Di luar versi pertama', outOfScope)),
     featureSection(features),
     paragraphs(flow.map(step => clip(step, itemLimit)).join(' → '),
       block('Alur per peran', roles.filter(role => role.flow.length).map(role => role.name + ': ' + role.flow.join(' → '))),
       block('Rincian halaman', pageDetails)),
     paragraphs(architecture.length ? bullets(architecture) : plainArchitecture, block('Keamanan', security)),
-    // Diisi detailedPlan setelah tahap skema.
+    // Diisi pemanggilnya: skema data dari tahap 2, atau daftar entitas dari jawaban ringkas.
     '',
     bullets(technology)
-  ]};
+  ]}};
 }

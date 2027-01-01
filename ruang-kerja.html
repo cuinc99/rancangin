@@ -2,12 +2,15 @@
 <html lang="id">
 <head>
   <meta charset="utf-8">
+  <style>@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }</style>
   <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-  <meta name="color-scheme" content="dark">
-  <meta name="theme-color" content="#0d1536">
-  <meta name="description" content="Susun PRD, peta fitur, task, dan desain dari ide produk di satu ruang kerja.">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#e3e9f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0d1536" media="(prefers-color-scheme: dark)">
+  <meta name="description" content="Susun ringkasan, PRD, roadmap, dan task yang siap dikerjakan dari satu ide produk.">
   <title>Rancangin: ruang perencanaan produk</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <script src="/tema.js"></script>
   <script type="module" src="/src/client/workspace/main.ts"></script>
 </head>
 <body>
@@ -15,14 +18,15 @@
   <header class="top">
     <a class="brand" href="./index.html" aria-label="Rancangin, buka beranda">
       <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
-        <path d="M16 3 28 10 16 17 4 10Z" fill="#ffa45c"/>
-        <path d="M4 12 15 18.4V30L4 23.6Z" fill="#ff6a1f"/>
-        <path d="M17 18.4 28 12V23.6L17 30Z" fill="#d9500c"/>
+        <path d="M16 3 28 10 16 17 4 10Z" fill="#ff9ccb"/>
+        <path d="M4 12 15 18.4V30L4 23.6Z" fill="#f0468f"/>
+        <path d="M17 18.4 28 12V23.6L17 30Z" fill="#b81763"/>
       </svg>
       <strong>Rancangin</strong>
     </a>
     <span class="current" id="current"></span>
     <div class="top-actions">
+      <button class="icon-only" type="button" data-ganti-tema aria-label="Ganti tema"><svg class="line-icon ikon-matahari" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 3v1.5M12 19.5V21M3 12h1.5M19.5 12H21M5.6 5.6l1.1 1.1M17.3 17.3l1.1 1.1M5.6 18.4l1.1-1.1M17.3 6.7l1.1-1.1"/></svg><svg class="line-icon ikon-bulan" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.2A8 8 0 0 1 9.8 4a8 8 0 1 0 10.2 10.2Z"/></svg></button>
       <button id="library" type="button"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h16M4 19h10"/></svg><span class="label">Plan saya</span></button>
       <button id="download" type="button"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg><span class="label">Unduh</span></button>
       <button id="share" type="button"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 14a4 4 0 0 0 6 .4l3-3a4.2 4.2 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6-.4l-3 3a4.2 4.2 0 0 0 6 6l1-1"/></svg><span class="label">Bagikan</span></button>
@@ -33,8 +37,7 @@
   <main class="workspace" id="workspace" data-panel="plan" data-chat="buka">
     <aside class="conversation" id="conversation" aria-label="Percakapan plan">
       <div class="chat-head">
-        <h2>Percakapan</h2>
-        <span id="mode" class="badge"></span>
+        <div class="chat-title"><h2>Percakapan</h2><p id="mode" class="chat-mode"></p></div>
         <button id="hide-chat" class="quiet icon-only" type="button" aria-label="Tutup panel percakapan" aria-controls="conversation" aria-expanded="true"><svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v14H4zM10 5v14M17 9l-3 3 3 3"/></svg></button>
       </div>
       <div id="messages" class="messages" role="log" aria-label="Riwayat percakapan" tabindex="0"></div>

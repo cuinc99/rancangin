@@ -132,8 +132,7 @@ for (const matchTitle of [false, true]) {
     assert.match(copy.title, /revisi AI/i);
     assert.equal(reloaded.get('current').textContent, copy.title);
     assert.equal(copy.plan.tasks.find(item => item.id === task.id).status, matchTitle ? 2 : 0);
-    assert.match(badge, /Pilihan: Cloudflare AI/);
-    assert.match(badge, /Hasil: Generator offline/);
+    assert.match(badge, /Disusun dengan Generator offline/);
   });
 }
 

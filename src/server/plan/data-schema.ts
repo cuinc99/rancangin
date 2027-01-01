@@ -1,5 +1,7 @@
 import type {DataSchema, StatusTransition} from '../../shared/types.ts';
-import {blank, clip, entries, entry, identifier, itemLimit, line, named, object, paragraphs, type Fields} from './text.ts';
+import {blank, clip, entries, entry, identifier, itemLimit, line, named, object, type Fields} from './text.ts';
+
+export {schemaText} from '../../shared/skema.ts';
 
 export interface SchemaResult {
   schema: DataSchema;
@@ -106,13 +108,4 @@ export function readSchema(raw: Fields): SchemaResult {
     return {table: table || '[ISI]', column: column || '[ISI]', transitions};
   });
   return {schema: {tables, statuses}, problems, names};
-}
-
-export function schemaText({tables, statuses}: DataSchema): string {
-  return paragraphs(...tables.map(table => [table.name + (table.description ? ' — ' + table.description : ''),
-    ...table.columns.map(column => '• ' + table.name + '.' + column.name + ' — ' + [column.type, column.required ? 'wajib' : 'opsional', column.key,
-      column.ref && '→ ' + column.ref, column.note].filter(Boolean).join('; ')),
-    ...(table.indexes.length ? ['Indeks ' + table.name + ': ' + table.indexes.join('; ')] : [])].join('\n')),
-  ...statuses.map(item => ['Perubahan status ' + item.table + '.' + item.column + ':', ...item.transitions.map(step =>
-    '• ' + (step.from || '(awal)') + ' → ' + step.to + (step.by ? '; oleh ' + step.by : '') + (step.condition ? '; syarat: ' + step.condition : ''))].join('\n')));
 }

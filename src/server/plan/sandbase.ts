@@ -29,7 +29,8 @@ export async function runSandbase(messages: ChatMessage[], key: string, astra: b
       body: JSON.stringify({...(astra ? {model: 'openai/gpt-6.3-astra', reasoning_effort: 'low', max_completion_tokens: 8000}
         : {model: 'deepseek/deepseek-v4.1-flash:free', max_tokens: 8000, temperature: 0.15, thinking: {type: 'disabled'}}), messages, response_format: {type: 'json_object'}})
     });
-    if (!response.ok) throw new ([429, 502, 503].includes(response.status) ? BusyError : PublicError)('Layanan AI menolak permintaan (HTTP ' + response.status + ').');
+    if ([429, 502, 503].includes(response.status)) throw new BusyError('Layanan AI sedang sibuk (HTTP ' + response.status + ').');
+    if (!response.ok) throw new PublicError('Layanan AI menolak permintaan (HTTP ' + response.status + ').');
     raw = await response.text();
   } catch (error) {
     if (gone?.aborted) throw new PublicError(failures.cancelled);
@@ -45,7 +46,7 @@ export async function runSandbase(messages: ChatMessage[], key: string, astra: b
   const content = typeof choice?.message?.content === 'string' ? unfence(choice.message.content) : '';
   if (containsSecret(content)) throw new PublicError(failures.format);
   // JSON yang sudah utuh tetap dipakai walau model berhenti di batas token.
-  if (choice?.finish_reason === 'length' && !parses(content)) throw new BadReply(failures.truncated);
+  if (choice?.finish_reason === 'length' && !parses(content)) throw new BadReply(failures.truncated, content);
   if (!content) throw new BadReply(failures.format);
   return content;
 }

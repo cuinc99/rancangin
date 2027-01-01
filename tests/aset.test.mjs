@@ -15,7 +15,7 @@ const setup = (reply = () => new Response('isi', {headers: {'Content-Type': 'tex
 test('halaman dan aset disajikan dengan header keamanan, tanpa query dan data klien', async () => {
   const {calls, get} = setup();
   for (const [path, target] of [['/', '/index.html'], ['/index.html', '/index.html'], ['/beranda.html', '/index.html'],
-    ['/ruang-kerja.html', '/ruang-kerja.html'], ['/favicon.svg', '/favicon.svg'], ['/assets/app-Ab_1-x.js', '/assets/app-Ab_1-x.js']]) {
+    ['/ruang-kerja.html', '/ruang-kerja.html'], ['/favicon.svg', '/favicon.svg'], ['/tema.js', '/tema.js'], ['/assets/app-Ab_1-x.js', '/assets/app-Ab_1-x.js']]) {
     const page = await get(path + '?q=1', {headers: {Cookie: 'a=1', Authorization: 'mock', 'If-None-Match': '"b"'}});
     assert.equal(page.status, 200, path);
     assert.equal(await page.text(), 'isi');

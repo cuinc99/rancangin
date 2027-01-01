@@ -2,6 +2,8 @@
 
 Ruang perencanaan produk berbahasa Indonesia. Alamat: https://rancangin.cuinc99.dev. Berjalan di Cloudflare Workers.
 
+Satu ide menjadi empat dokumen: Ringkasan, PRD, Roadmap, dan Task. Fitur desain (mockup, prototipe, token warna) dihapus dulu dan belum dijadwalkan lagi.
+
 ## Mulai
 
 Butuh Node.js 24 atau lebih baru.
@@ -32,9 +34,10 @@ npm run dev                       # http://localhost:5173
 
 | Lokasi | Isi |
 |---|---|
-| `index.html`, `src/client/beranda/` | Beranda, HTML dan JavaScript biasa. `prototipe.css` khusus demo interaktif di galeri |
+| `index.html`, `src/client/beranda/` | Beranda, HTML dan JavaScript biasa |
 | `ruang-kerja.html`, `src/client/workspace/` | Ruang kerja |
-| `src/client/dasar.css` | Huruf, warna, dan ukuran bersama. Warna baru ditambahkan di sini, bukan di tiap halaman |
+| `src/client/dasar.css` | Huruf, warna, ukuran, dan gerak bersama. Warna baru ditambahkan di sini, bukan di tiap halaman |
+| `public/tema.js` | Memasang mode terang atau gelap sebelum halaman digambar |
 | `src/shared/` | Model plan dan tipe data, dipakai browser dan server |
 | `src/server/` | Worker: Hono, Zod, dan Drizzle |
 | `migrations/` | Migrasi D1 |
@@ -44,9 +47,15 @@ npm run dev                       # http://localhost:5173
 
 **Tampilan.** Tulis komponen Svelte di `src/client/workspace/`, daftarkan di `svelte-views.ts`, lalu pasang dari `app.js` dengan `RancanginSvelte.mount(nama, target, props)`. Contohnya `PlanSaya.svelte`. `app.js` masih skrip lama dan dipindahkan bertahap: bagian yang sedang diubah saja.
 
-**Gaya.** Oranye hanya untuk aksi utama, fokus, dan penanda posisi. Warna status task selalu ditemani tulisan. Kelas `.kertas` memakai warna terang dan hanya untuk hasil yang diserahkan: PRD dan mockup. Bentuk map bertab dipakai untuk tab ruang kerja, tahap produk, dan kotak ide di beranda; latar kisi hanya di kanvas yang bisa digeser. Di bawah 680 px ruang kerja menampilkan satu panel bergantian lewat `data-panel`, jadi periksa tampilan baru di 390 px juga. Huruf Plus Jakarta Sans ikut di hasil build (`font-src 'self'`); aset dari situs lain ditolak CSP.
+**Gaya.** Warna utama (pink, `--utama`) hanya untuk aksi utama, fokus, dan penanda posisi. Warna status task selalu ditemani tulisan. Latar kisi hanya di kanvas yang bisa digeser. Di bawah 680 px ruang kerja menampilkan satu panel bergantian lewat `data-panel`, jadi periksa tampilan baru di 390 px juga. Huruf Plus Jakarta Sans ikut di hasil build (`font-src 'self'`); aset dari situs lain ditolak CSP.
+
+**Mode terang dan gelap.** Setiap warna di `dasar.css` ditulis `light-dark(terang, gelap)`, jadi halaman tidak menulis warna langsung. Modenya mengikuti perangkat sampai pengguna menekan tombol mode; pilihannya disimpan di peramban. Periksa tampilan baru di kedua mode.
+
+**Gerak.** Cincin cahaya yang terus berputar hanya untuk tombol utama (`.accent`); kartu yang bisa ditekan mendapatkannya saat disorot. Perpindahan halaman dan mode memakai View Transitions. Semua gerak mati bila perangkat meminta gerak dikurangi, aturannya ada di `dasar.css`.
 
 **Data plan.** Perubahan manual pada task dan PRD lewat `editPlan()` di `app.js`, yang memakai `addTask`, `editTask`, `removeTask`, atau `editSection` dari `model.ts`. Jalur itu menyimpan dulu, baru mengubah layar. Bila tab lain menulis, `syncTabs()` memuat ulang plan, atau menundanya selama dialog terbuka.
+
+**Isi dokumen AI.** Instruksinya ada di `src/server/plan/prompts.ts`. Plan rinci disusun bertahap di `detailed.ts`: PRD dan fase roadmap, skema data, lalu task per kelompok fitur di `tasks.ts`. Satu permintaan bisa memakan beberapa menit; batas waktunya 720 detik di server dan 740 detik di peramban, jadi keduanya diubah bersama. SandBase yang sedang sibuk dicoba lagi sampai lima kali per tahap. Cloudflare AI memakai satu panggilan ringkas di `brief.ts` (model gpt-oss-120b, sekitar 200 neuron per plan dari jatah gratis 10.000 per hari); layar menunggunya 210 detik. Plan lama tanpa `roadmap` tetap dibaca dengan tiga fase bawaan.
 
 **API.** Buat rute Hono di `src/server/`, validasi masukannya dengan Zod, lalu pasang di `index.ts` dengan `app.route('/api/...', rute)`. Header keamanan dan penolakan host asing berlaku otomatis. Rute yang mengubah data juga harus memeriksa `Origin` seperti `plan/route.ts`.
 

@@ -14,7 +14,9 @@ const planInput = z.object({
   previous: z.object({
     summary: nonempty(2000),
     version: z.int().min(1).max(Number.MAX_SAFE_INTEGER - 1),
-    document: optional(40000).nullish().transform(value => value ?? '')
+    document: optional(40000).nullish().transform(value => value ?? ''),
+    // Judul task yang sudah ada, supaya revisi memakai judul yang sama dan progresnya tetap cocok.
+    tasks: z.array(z.object({feature: nonempty(150), subfeature: optional(150).default(''), title: nonempty(300)})).max(1000).nullish().transform(value => value ?? [])
   }).nullable()
 });
 

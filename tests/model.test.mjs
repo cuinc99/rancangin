@@ -5,11 +5,20 @@ import makeZip from '../src/shared/zip.ts';
 
 const slugs = ['sekolah', 'studio', 'kopi', 'keluarga', 'konten'];
 const copy = value => JSON.parse(JSON.stringify(value));
+// Plan dari versi sebelum ada roadmap: tiga fase tetap dan task yang hanya berisi judul.
+const legacy = plan => {
+  const old = copy(plan);
+  delete old.roadmap;
+  for (const task of old.tasks) for (const key of ['description', 'acceptance', 'layer', 'size', 'after', 'priority']) delete task[key];
+  return old;
+};
 
-test('contoh mempertahankan 65 task, 6 fitur, 3 fase, 3 desain dan menambah 24 subfitur', () => {
+test('contoh memuat 65 task rinci, 6 fitur, 3 fase, 3 halaman, dan 24 subfitur', () => {
   const {plan} = Model.sample();
   assert.ok(Model.validPlan(plan));
-  assert.deepEqual([plan.tasks.length, plan.features.length, plan.pages.length, Model.phases.length], [65, 6, 3, 3]);
+  assert.deepEqual([plan.tasks.length, plan.features.length, plan.pages.length, plan.roadmap.length], [65, 6, 3, 3]);
+  assert.ok(plan.tasks.every(t => t.description && t.acceptance.length >= 2 && t.layer != null && t.size != null), 'tiap task siap dikerjakan');
+  assert.ok(plan.roadmap.every(phase => phase.goal && phase.exit.length >= 2));
   const subfeatures = plan.features.flatMap(f => f.subfeatures);
   assert.equal(subfeatures.length, 24);
   assert.equal(new Set(subfeatures.map(item => item.name)).size, 24);
@@ -69,14 +78,14 @@ test('status Gagal menambah nilai 3 tanpa menggeser Selesai=2 atau menerima nila
 
 test('salinan lama tanpa subfitur tetap terbuka dan dikelompokkan per fase', () => {
   const {plan} = Model.sample();
-  const old = copy(plan);
+  const old = legacy(plan);
   old.features.forEach(f => { delete f.subfeatures; });
   old.tasks.forEach(t => { delete t.subfeature; });
   const raw = JSON.stringify({format: 'rancang-1', title: old.title, plan: old});
   const restored = Model.fromExchange(raw).plan;
   assert.deepEqual(restored, old, 'impor lama tidak ditambah atribut baru');
   const groups = Model.groups(restored, 'f0');
-  assert.deepEqual(groups.map(group => group.name), Model.phases);
+  assert.deepEqual(groups.map(group => group.name), Model.phaseNames(old).filter((_, phase) => old.tasks.some(t => t.feature === 'f0' && t.phase === phase)));
   assert.ok(groups.every(group => group.derived));
 });
 
@@ -116,7 +125,7 @@ test('filter menggabungkan kata, fase, fitur, dan subfitur', () => {
 });
 
 test('aksi status massal mengembalikan nilai lama dan task berikutnya mengikuti fase', () => {
-  const {plan} = Model.sample();
+  const plan = legacy(Model.sample().plan);
   const planning = plan.tasks.filter(t => t.phase === 0);
   assert.equal(Model.nextTask(plan), planning[0]);
   assert.deepEqual([0, 1, 2].map(phase => Model.phaseState(plan, phase).label), ['Siap dimulai', 'Menunggu', 'Menunggu']);
@@ -157,8 +166,10 @@ test('prompt fase melewati task selesai dan dibatasi untuk plan besar', () => {
   const planning = plan.tasks.filter(t => t.phase === 0);
   planning[0].status = 2;
   const prompt = Model.agentPrompt(plan, {phase: 0});
-  assert.ok(!prompt.includes(planning[0].title));
-  assert.ok(planning.slice(1).every(t => prompt.includes(t.title)));
+  // Judul task selesai boleh muncul sebagai pendahulu, tetapi bukan sebagai task yang dikerjakan.
+  const listed = JSON.parse(prompt.slice(prompt.indexOf('\n<data-plan>\n') + 13, prompt.indexOf('\n</data-plan>'))).task.map(t => t.id);
+  assert.deepEqual(listed, planning.slice(1, 1 + listed.length).map(t => t.id));
+  assert.ok(listed.length >= 15 || listed.length === planning.length - 1, String(listed.length));
   assert.ok(prompt.length <= Model.promptLimit);
   planning.forEach(t => { t.status = 2; });
   assert.throws(() => Model.agentPrompt(plan, {phase: 0}), /sudah selesai/);
@@ -182,15 +193,18 @@ test('ZIP lengkap berisi dokumen dan data tanpa berkas eksekusi; ekspor lama tet
   assert.deepEqual(Object.keys(Model.exportFiles(plan)), ['PRD.md', 'fitur.md', 'task.md']);
   const files = Model.bundleFiles(plan);
   const perFeature = Object.keys(files).filter(name => name.startsWith('fitur/'));
-  assert.deepEqual(Object.keys(files), ['PRD.md', 'fitur.md', 'task.md', ...perFeature, 'DESIGN.md', 'roadmap.md', 'tasks.json']);
+  assert.deepEqual(Object.keys(files), ['ringkasan.md', 'PRD.md', 'fitur.md', 'task.md', 'roadmap.md', ...perFeature, 'tasks.json']);
   assert.equal(perFeature.length, plan.features.length);
   // Nama fitur tidak pernah membentuk jalur berkas.
   assert.equal(perFeature[0], 'fitur/01-script-alert-1-script.md');
   assert.doesNotMatch(files[perFeature[0]], /<script>/);
-  assert.match(files[perFeature[0]], /, Gagal\)/);
-  for (const name of ['DESIGN.md', 'roadmap.md', 'fitur.md']) assert.doesNotMatch(files[name], /<script>/, name);
-  for (const page of plan.pages) assert.ok(files['DESIGN.md'].includes(page));
-  for (const phase of Model.phases) assert.ok(files['roadmap.md'].includes('## ' + phase));
+  assert.match(files[perFeature[0]], /\*\*T-001\*\* [^\n]+, Gagal\n  - [^\n]+\n  - Selesai bila:\n    - /);
+  for (const name of ['ringkasan.md', 'roadmap.md', 'fitur.md', 'task.md']) assert.doesNotMatch(files[name], /<script>/, name);
+  for (const page of plan.pages) assert.ok(files['ringkasan.md'].includes(page));
+  for (const [index, phase] of plan.roadmap.entries()) {
+    assert.ok(files['roadmap.md'].includes('## Fase ' + (index + 1) + ': ' + phase.name));
+    assert.ok(files['roadmap.md'].includes(phase.exit[0]));
+  }
   const tasks = JSON.parse(files['tasks.json']);
   assert.equal(tasks.tasks.length, 65);
   assert.equal(tasks.tasks[0].status, 'Gagal');
@@ -253,14 +267,15 @@ test('prompt tiap agen dan mode kontekstual, terbatas, aman, dan tanpa perintah 
       assert.ok(Model.agentPrompt(large, target, {agent, mode}).length <= Model.promptLimit);
     }
   }
-  const focus = phase => Model.agentPrompt(plan, {phase}, {mode: 'persiapan'}).match(/\n3\. .+/)[0];
+  const old = legacy(plan);
+  const focus = phase => Model.agentPrompt(old, {phase}, {mode: 'persiapan'}).match(/\n3\. .+/)[0];
   assert.equal(new Set([0, 1, 2].map(focus)).size, 3, 'fokus persiapan mengikuti fase');
   assert.throws(() => Model.agentPrompt(plan, {phase: 0}, {agent: 'constructor'}), /tidak dikenal/);
   assert.throws(() => Model.agentPrompt(plan, {phase: 0}, {mode: 'otomatis'}), /tidak dikenal/);
 });
 
 test('perbandingan plan mencakup fitur, task, progres, layar, dan PRD tanpa mengubah kedua plan', () => {
-  const {plan} = Model.sample();
+  const plan = legacy(Model.sample().plan);
   const unchanged = Model.comparePlans(plan, copy(plan));
   assert.deepEqual([unchanged.prd, unchanged.features.changed, unchanged.tasks.changed, unchanged.progress.lost], [[], [], [], []]);
   assert.equal(unchanged.pages.reordered, false);
@@ -310,6 +325,11 @@ test('ID yang kebetulan sama tidak membuat progres berpindah ke task lain, dan t
 test('prompt seisi plan memuat semua task dan menyamarkan kredensial di setiap bagian', () => {
   const {plan} = Model.sample();
   const secret = 'ghp_' + 'a1'.repeat(12);
+  plan.roadmap[0].goal += ' ' + secret;
+  plan.roadmap[1].name += ' ' + secret;
+  plan.roadmap[1].exit[0] += ' ' + secret;
+  plan.tasks[3].description += ' ' + secret;
+  plan.tasks[3].acceptance[0] += ' ' + secret;
   plan.prd[0] += '\napi_key=' + secret;
   plan.features[0].description += ' ' + secret;
   plan.features[0].subfeatures[0].description += ' ' + secret;
@@ -326,7 +346,8 @@ test('prompt seisi plan memuat semua task dan menyamarkan kredensial di setiap b
   }
   assert.deepEqual(plan, before);
   Model.setStatuses(plan, plan.tasks.map(t => t.id), 2);
-  assert.match(Model.agentPrompt(plan, {all: true}), /Mulai dari fase Implementasi/);
+  assert.match(Model.agentPrompt(plan, {all: true}), /Mulai dari fase 3: Ekspor dan serah terima/);
+  assert.match(Model.agentPrompt(legacy(plan), {all: true}), /Mulai dari fase Implementasi/);
 });
 
 test('tambah dan hapus fitur offline mempertahankan rincian subfitur lain di PRD', () => {
@@ -381,7 +402,7 @@ test('skema ikut salinan, revisi, dan Markdown; relasi yang salah ditolak dan ku
   assert.deepEqual(Model.cleanPlan(plan), plan);
   assert.deepEqual(Model.fromExchange(Model.exchange({...Model.fresh(), title: plan.title, plan})).plan, plan);
   assert.deepEqual(Model.offline('Toko', '', 'Perjelas laporan', plan).schema, plan.schema);
-  assert.equal('schema' in Model.cleanPlan(Model.sample().plan), false);
+  assert.equal('schema' in Model.cleanPlan(Model.template('kopi').plan), false);
 
   const extra = copy(plan);
   extra.schema.asing = extra.schema.tables[0].asing = extra.schema.tables[0].columns[0].asing = 'x';
@@ -439,7 +460,7 @@ test('skema versi sebelumnya dibawa ke revisi yang gagal dengan catatan yang sam
   Model.keepSchema(fresh, plan);
   assert.deepEqual(fresh, withSchema(), 'skema baru tidak ditimpa');
   const none = failed('x');
-  Model.keepSchema(none, Model.sample().plan);
+  Model.keepSchema(none, Model.template('kopi').plan);
   assert.deepEqual(none, failed('x'));
 });
 
@@ -513,7 +534,7 @@ test('prompt menyamarkan variabel berawalan dan nilai berkutip tanpa mengubah pl
 
 test('prioritas divalidasi, Normal tidak ditulis, dan bertahan di salinan, ekspor, serta revisi', () => {
   const project = Model.sample();
-  const {plan} = project;
+  const plan = project.plan = legacy(project.plan);
   const old = copy(plan);
   assert.deepEqual(Model.priorities, ['Utama', 'Normal', 'Rendah']);
   assert.ok(plan.tasks.every(t => !('priority' in t) && Model.priorityOf(t) === 1));
@@ -530,7 +551,7 @@ test('prioritas divalidasi, Normal tidak ditulis, dan bertahan di salinan, ekspo
   const exported = JSON.parse(files['tasks.json']).tasks;
   assert.deepEqual(exported.slice(0, 2).map(t => t.priority), ['Utama', 'Rendah']);
   assert.ok(exported.slice(2).every(t => !('priority' in t)), 'Normal tidak ditulis agar format ekspor lama tetap');
-  assert.match(files['task.md'].split('\n').find(line => line.includes(plan.tasks[0].title)), /Prioritas Utama · Belum mulai$/);
+  assert.match(files['task.md'].split('\n').find(line => line.includes(plan.tasks[0].title)), /\(prioritas Utama\), Belum mulai$/);
   assert.match(Model.agentPrompt(plan, {task: plan.tasks[0].id}), /"prioritas": "Utama"/);
   for (const priority of [3, -1, .5, '0', true]) {
     const wrong = copy(plan);
@@ -548,7 +569,7 @@ test('prioritas divalidasi, Normal tidak ditulis, dan bertahan di salinan, ekspo
 });
 
 test('filter prioritas bergabung dengan pencarian, dan urutan task stabil tanpa mengubah plan', () => {
-  const {plan} = Model.sample();
+  const plan = legacy(Model.sample().plan);
   Model.setPriorities(plan, [plan.tasks[20].id, plan.tasks[40].id], 0);
   Model.setPriorities(plan, [plan.tasks[0].id], 2);
   const before = copy(plan);
@@ -564,18 +585,113 @@ test('filter prioritas bergabung dengan pencarian, dan urutan task stabil tanpa 
   assert.deepEqual(plan, before);
 });
 
-test('tahap produk terpisah dari fase task dan mengikuti seluruh progres', () => {
+test('keadaan dokumen mengikuti fase yang berjalan dan seluruh progres', () => {
   const {plan} = Model.sample();
-  const stages = () => Model.productStages(plan).map(stage => [stage.name, stage.label, stage.note]);
-  assert.deepEqual(stages(), [['Perencanaan', 'Selesai', 'PRD versi 1'], ['Prototipe', 'Opsional', '3 mockup'],
-    ['Implementasi', 'Siap dimulai', '0/65 task selesai']]);
+  const documents = () => Model.planDocuments(plan).map(item => [item.key, item.label, item.note]);
+  assert.deepEqual(documents(), [['prd', 'Siap dibaca', 'Versi 1, 7 bagian'], ['roadmap', 'Fase 1 dari 3', 'Pencatatan dan omzet'],
+    ['task', 'Siap dimulai', '0/65 task selesai']]);
   plan.tasks[0].status = 2;
-  assert.deepEqual(stages()[2], ['Implementasi', 'Berjalan', '1/65 task selesai']);
+  assert.deepEqual(documents()[2], ['task', 'Berjalan', '1/65 task selesai']);
   plan.tasks[1].status = 3;
-  assert.deepEqual(stages()[2], ['Implementasi', 'Perlu perhatian', '1/65 task selesai, 1 gagal']);
+  assert.deepEqual(documents()[2], ['task', 'Perlu perhatian', '1/65 task selesai, 1 gagal']);
+  Model.setStatuses(plan, plan.tasks.filter(t => t.phase === 0).map(t => t.id), 2);
+  assert.deepEqual(documents()[1], ['roadmap', 'Fase 2 dari 3', 'Tren dan laporan']);
+  assert.equal(Model.activePhase(plan), 1);
   Model.setStatuses(plan, plan.tasks.map(t => t.id), 2);
-  assert.deepEqual(stages()[2], ['Implementasi', 'Selesai', '65/65 task selesai']);
-  assert.match(Model.bundleFiles(plan)['roadmap.md'], /- Prototipe: Opsional/);
+  assert.deepEqual(documents().slice(1), [['roadmap', 'Selesai', 'Ekspor dan serah terima'], ['task', 'Selesai', '65/65 task selesai']]);
+});
+
+test('roadmap milik plan divalidasi, disalin, dan menentukan batas fase task', () => {
+  const {plan} = Model.sample();
+  assert.deepEqual(Model.cleanPlan(plan), plan);
+  assert.equal(Model.phaseLabel(plan, 1), 'Fase 2: Tren dan laporan');
+  const extra = copy(plan);
+  extra.roadmap[0].asing = extra.tasks[0].asing = 'x';
+  assert.deepEqual(Model.cleanPlan(extra), plan);
+  for (const change of [
+    p => { p.roadmap = []; }, p => { p.roadmap[0].name = ' '; }, p => { p.roadmap[0].goal = ''; }, p => { p.roadmap[0].exit = 'x'; },
+    p => { p.roadmap.length = 1; }, p => { p.roadmap = Array.from({length: 9}, () => p.roadmap[0]); },
+    p => { p.tasks[0].layer = 7; }, p => { p.tasks[0].size = -1; }, p => { p.tasks[0].description = {}; },
+    p => { p.tasks[0].acceptance = ['']; }, p => { p.tasks[0].after = [1]; }
+  ]) {
+    const bad = copy(plan);
+    change(bad);
+    assert.equal(Model.validPlan(bad), false, String(change));
+  }
+  // Plan dengan lebih dari tiga fase memakai batas roadmapnya sendiri.
+  const four = copy(plan);
+  four.roadmap.push({name: 'Rilis', goal: 'Dipakai toko.', exit: []});
+  four.tasks[0].phase = 3;
+  assert.ok(Model.validPlan(four));
+  const input = {title: 'Pasang domain', feature: 'f0', phase: 3, priority: 1};
+  assert.equal(Model.addTask(four, input).phase, 3);
+  assert.throws(() => Model.addTask(plan, input), /Fase/);
+  const old = legacy(plan);
+  assert.deepEqual(Model.phaseNames(old), ['Perencanaan', 'Rancangan', 'Implementasi']);
+  assert.equal(Model.phaseLabel(old, 1), 'Rancangan');
+  assert.ok(Model.validPlan(old) && !('roadmap' in Model.cleanPlan(old)));
+});
+
+test('task menunggu pendahulunya, dan pendahulu yang hilang dilepas', () => {
+  const {plan} = Model.sample();
+  const waiting = plan.tasks.find(t => t.after?.length > 1 && t.phase === 0);
+  assert.deepEqual(Model.blockers(plan, waiting).map(t => t.id).sort(), waiting.after.slice().sort());
+  Model.setStatuses(plan, waiting.after, 2);
+  assert.deepEqual(Model.blockers(plan, waiting), []);
+  const [gone, kept] = waiting.after;
+  Model.removeTask(plan, gone);
+  assert.ok(plan.tasks.every(t => !t.after?.includes(gone)));
+  assert.ok(waiting.after.includes(kept));
+  const stray = copy(plan);
+  stray.tasks[0].after = ['tidak-ada', stray.tasks[0].id];
+  assert.equal(Model.cleanPlan(stray).tasks[0].after, undefined);
+  // Task yang masih menunggu tidak disarankan sebelum pendahulunya.
+  const next = Model.nextTask(Model.sample().plan);
+  assert.equal(next.after, undefined);
+  assert.equal(Model.priorityOf(next), 0);
+});
+
+test('rincian task diubah lewat formulir, dan yang tidak dikirim dibiarkan', () => {
+  const {plan} = Model.sample();
+  const [task] = plan.tasks;
+  const {title, feature, phase} = task;
+  const before = copy(task);
+  const input = {title, feature, subfeature: task.subfeature, phase, priority: Model.priorityOf(task)};
+  Model.editTask(plan, task.id, input);
+  assert.deepEqual(task, before);
+  Model.editTask(plan, task.id, {...input, description: ' Baris satu\r\nBaris dua ', acceptance: [' Satu  kriteria ', '', 'Dua'], layer: 2, size: 2});
+  assert.deepEqual([task.description, task.acceptance, task.layer, task.size], ['Baris satu\nBaris dua', ['Satu kriteria', 'Dua'], 2, 2]);
+  assert.deepEqual(Model.criteria(plan, task), ['Satu kriteria', 'Dua']);
+  Model.editTask(plan, task.id, {...input, description: '', acceptance: [], layer: null, size: null});
+  for (const key of ['description', 'acceptance', 'layer', 'size']) assert.equal(key in task, false, key);
+  assert.ok(Model.criteria(plan, task).length, 'task tanpa kriteria memakai kriteria umum');
+  assert.ok(Model.validPlan(plan));
+  const same = copy(task);
+  for (const [change, message] of [[{description: 'x'.repeat(Model.detailLimit + 1)}, /kelebihan 1 karakter/], [{acceptance: Array(21).fill('a')}, /20 baris/],
+    [{acceptance: ['x'.repeat(1001)]}, /1000 karakter/], [{layer: 9}, /tidak valid/], [{size: 1.5}, /tidak valid/]]) {
+    assert.throws(() => Model.editTask(plan, task.id, {...input, ...change}), message);
+  }
+  assert.deepEqual(task, same);
+});
+
+test('dokumen unduhan memuat kode task, urutan kerja, dan kriteria yang bisa diperiksa', () => {
+  const {plan} = Model.sample();
+  const files = Model.bundleFiles(plan);
+  for (const [index, task] of plan.tasks.entries()) {
+    const code = '**T-' + String(index + 1).padStart(3, '0') + '**';
+    assert.equal(files['task.md'].split(code).length, 2, code + ' muncul sekali');
+  }
+  const waiting = plan.tasks.find(t => t.after?.length);
+  const at = plan.tasks.findIndex(t => t.id === waiting.after[0]);
+  assert.ok(files['task.md'].includes('Dikerjakan setelah: T-' + String(at + 1).padStart(3, '0')));
+  assert.match(files['ringkasan.md'], /# Dashboard Toko opencode[\s\S]*Masalah[\s\S]*65/);
+  assert.match(files['PRD.md'], /## Ikhtisar[\s\S]*Ukuran keberhasilan[\s\S]*## Kebutuhan[\s\S]*KF-1[\s\S]*Kriteria penerimaan[\s\S]*Di luar versi pertama[\s\S]*## Skema data\n\n### toko/);
+  assert.doesNotMatch(Object.values(files).join(''), /undefined|\[object|NaN/);
+  // Prompt satu task cukup untuk mengerjakannya tanpa membuka dokumen lain.
+  const prompt = Model.agentPrompt(plan, {task: waiting.id});
+  const data = JSON.parse(prompt.slice(prompt.indexOf('\n<data-plan>\n') + 13, prompt.indexOf('\n</data-plan>'))).task[0];
+  assert.deepEqual([data.deskripsi, data.kriteriaSelesai], [waiting.description, waiting.acceptance]);
+  assert.ok(data.setelah.length && data.jenis && data.ukuran);
 });
 
 test('diagram dihitung dari plan, panah menempel pada node, dan node tidak bertumpuk', () => {
@@ -607,7 +723,7 @@ test('diagram dihitung dari plan, panah menempel pada node, dan node tidak bertu
         assert.ok(edge.label);
       }
     }
-    assert.equal(diagrams[2].edges.length, plan.features.length);
+    assert.equal(diagrams[2].edges.length, plan.schema ? plan.schema.tables.flatMap(table => table.columns.filter(column => column.ref)).length : plan.features.length);
     assert.deepEqual(diagrams[1].nodes.filter(node => node.type === 'group').map(node => node.label), plan.features.map(f => f.name));
   }
 });
@@ -619,7 +735,6 @@ test('alur pengguna membaca langkah tertulis di PRD dan kembali ke daftar halama
     return Model.diagrams(plan)[0].nodes.slice(1, -1).map(node => node.label);
   };
   assert.deepEqual(labels(plan.prd[3]), plan.pages);
-  assert.equal(Model.diagrams(plan)[0].nodes[1].page, 0);
   assert.deepEqual(labels('Masuk → Pilih kelas → Simpan. Data tetap ada.'), ['Masuk', 'Pilih kelas', 'Simpan']);
   assert.deepEqual(labels('1. Pilih kelas. 2. Tandai siswa.'), ['Pilih kelas.', 'Tandai siswa.']);
   assert.deepEqual(labels('Pilih kelas.'), plan.pages);
@@ -728,4 +843,159 @@ test('salinan plan besar yang bisa tersimpan juga bisa dibuka lagi', () => {
   assert.ok(text.length > 1_300_000 && text.length < Model.exchangeLimit);
   assert.deepEqual(Model.fromExchange(text).plan.prd, project.plan.prd);
   assert.throws(() => Model.fromExchange(' '.repeat(Model.exchangeLimit + 1)), /terlalu besar/);
+});
+
+const school = () => Model.template('sekolah').plan;
+const inputOf = (task, more = {}) => ({title: task.title, feature: task.feature, subfeature: task.subfeature, phase: task.phase, priority: Model.priorityOf(task), ...more});
+
+test('memindahkan fase menjaga urutan kerja, dan task berikutnya selalu bisa dimulai', () => {
+  const plan = school();
+  const [first, second] = ['t0-0', 't0-1'].map(id => plan.tasks.find(task => task.id === id));
+  assert.ok(second.after.includes(first.id));
+
+  Model.editTask(plan, first.id, inputOf(first, {phase: 1}));
+  assert.equal(first.phase, 1);
+  for (const task of plan.tasks) for (const before of Model.blockers(plan, task)) assert.ok(before.phase <= task.phase, task.title + ' tidak mendahului ' + before.title);
+
+  assert.throws(() => Model.editTask(plan, second.id, inputOf(second, {phase: 0, title: 'Tidak tersimpan'})), /^Error: Task ini menunggu “.+” di Fase 2: .+\. Pilih fase itu atau sesudahnya/);
+  assert.notEqual(second.title, 'Tidak tersimpan');
+  assert.equal(second.phase, 1);
+  // Pendahulu yang sudah selesai tidak menahan apa pun.
+  first.status = 2;
+  Model.editTask(plan, second.id, inputOf(second, {phase: 0}));
+  assert.equal(second.phase, 0);
+
+  // Plan lama yang fasenya terlanjur bertentangan tetap mendapat saran yang bisa dikerjakan.
+  const clash = school();
+  clash.tasks.find(task => task.id === 't0-0').phase = 1;
+  for (const task of clash.tasks) if (!['t0-0', 't0-1'].includes(task.id)) task.status = 2;
+  assert.equal(Model.nextTask(clash).id, 't0-0');
+  assert.equal(Model.activePhase(clash), 0, 'fase berjalan tetap fase pertama yang belum selesai');
+  while (Model.nextTask(clash)) {
+    const task = Model.nextTask(clash);
+    assert.deepEqual(Model.blockers(clash, task), []);
+    task.status = 2;
+  }
+  assert.ok(clash.tasks.every(task => task.status === 2));
+});
+
+test('ketergantungan yang berputar dilepas saat plan dibuka dan diberitahukan', () => {
+  const plan = school();
+  const byId = id => plan.tasks.find(task => task.id === id);
+  const last = plan.tasks.filter(task => task.after?.includes('t0-1')).at(0);
+  byId('t0-0').after = ['t0-1', last.id];
+  assert.ok(Model.validPlan(plan), 'plan tidak ditolak, supaya isinya tetap bisa dibuka');
+  const clean = Model.cleanPlan(plan);
+  assert.equal(clean.tasks.find(task => task.id === 't0-0').after, undefined);
+  assert.deepEqual(clean.tasks.filter(task => task.id !== 't0-0'), Model.cleanPlan(school()).tasks.filter(task => task.id !== 't0-0'), 'ketergantungan searah daftar dipertahankan');
+
+  const opened = Model.fromExchange(JSON.stringify({format: 'rancang-1', title: 'Salinan', plan}));
+  assert.ok(Model.validProject(opened));
+  assert.equal(opened.messages.length, 1);
+  assert.match(opened.messages[0].text, /saling menunggu[\s\S]*• “.+” tidak lagi menunggu “.+”/);
+  assert.deepEqual(Model.fromExchange(JSON.stringify({format: 'rancang-1', title: 'Salinan', plan: school()})).messages, []);
+});
+
+test('tinjauan revisi menyebut perubahan jenis, ukuran, dan urutan kerja', () => {
+  const before = school();
+  const after = school();
+  const old = before.tasks.find(task => task.id === 't0-1');
+  const task = after.tasks.find(item => item.id === 't0-1');
+  const first = before.tasks.find(item => item.id === 't0-0');
+  delete task.after;
+  task.size = (old.size + 1) % 3;
+  task.layer = (old.layer + 1) % 7;
+  const {changed} = Model.comparePlans(before, after).tasks;
+  assert.equal(changed.length, 1);
+  assert.deepEqual(changed[0].notes, ['Jenis: ' + Model.layers[old.layer] + ' → ' + Model.layers[task.layer],
+    'Ukuran: ' + Model.sizes[old.size] + ' → ' + Model.sizes[task.size], 'Dikerjakan setelah: ' + first.title + ' → tidak ada']);
+
+  // ID baru dari AI bukan perubahan selama tasknya sama.
+  const renamed = school();
+  for (const item of renamed.tasks) {
+    item.id = 'baru-' + item.id;
+    if (item.after) item.after = item.after.map(id => 'baru-' + id);
+  }
+  assert.deepEqual(Model.comparePlans(before, renamed).tasks.changed, []);
+});
+
+test('progres tidak berpindah ke subfitur lain yang memakai judul sama', () => {
+  const before = school();
+  const [x, y] = before.features[0].subfeatures;
+  const done = before.tasks.find(task => task.subfeature === x.id);
+  done.title = 'Periksa masukan';
+  done.status = 2;
+  const revise = change => {
+    const after = copy(before);
+    for (const task of after.tasks) task.status = 0;
+    change(after, after.tasks.find(task => task.id === done.id));
+    const carried = Model.carryProgress(before, after);
+    assert.ok(Model.validPlan(carried));
+    assert.deepEqual(Model.comparePlans(before, carried).progress.lost, [], 'progres lama tidak hilang');
+    assert.deepEqual(Model.carryProgress(before, copy(carried)), carried, 'membuka tinjauan lagi tidak mengubah apa pun');
+    return carried.tasks.filter(task => task.title === 'Periksa masukan').map(task => [task.subfeature, task.status]);
+  };
+  // Pekerjaan baru di subfitur lain mulai dari awal, dan yang sudah selesai disalin di subfitur asalnya.
+  assert.deepEqual(revise((_, task) => { task.subfeature = y.id; task.id = 'baru'; }), [[y.id, 0], [x.id, 2]]);
+  // Keduanya ada: yang selesai hanya yang memang dikerjakan.
+  assert.deepEqual(revise((after, task) => after.tasks.push({...task, id: 'baru', subfeature: y.id})), [[x.id, 2], [y.id, 0]]);
+  // Plan yang tidak mencatat subfitur tetap dikenali dari judulnya, kecuali bila kembarannya meragukan.
+  assert.deepEqual(revise((_, task) => { delete task.subfeature; }), [[undefined, 2]]);
+  assert.deepEqual(revise((after, task) => { delete task.subfeature; after.tasks.push({...task, id: 'baru'}); }), [[undefined, 0], [undefined, 0], [x.id, 2]]);
+});
+
+test('judul kembar tanpa subfitur tidak saling bertukar progres', () => {
+  const before = school();
+  const [x, y] = before.features[0].subfeatures;
+  const [a, b] = [x, y].map(item => before.tasks.find(task => task.subfeature === item.id));
+  a.title = b.title = 'Validasi';
+  a.status = 2;
+  // Revisi melepas subfitur, membalik urutan, dan menomori ulang.
+  const after = copy(before);
+  after.tasks.reverse();
+  for (const [index, task] of after.tasks.entries()) Object.assign(task, {id: 't' + index, status: 0, after: undefined, origin: task.subfeature, subfeature: undefined});
+  const carried = Model.carryProgress(before, after);
+  const twins = carried.tasks.filter(task => task.title === 'Validasi');
+  assert.deepEqual(twins.map(task => [task.origin, task.subfeature, task.status]), [[y.id, undefined, 0], [x.id, undefined, 0], [undefined, x.id, 2]], 'yang selesai disalin terpisah, bukan ditebak');
+  const clean = Model.cleanPlan(carried);
+  assert.deepEqual(Model.comparePlans(before, clean).progress.lost, []);
+  assert.deepEqual(Model.carryProgress(before, copy(clean)), clean);
+});
+
+test('judul kembar di subfitur yang sama dibedakan dari isinya, bukan dari ID yang dipakai ulang', () => {
+  for (const flip of [false, true]) {
+    const before = school();
+    const [email, phone] = before.tasks.filter(task => task.subfeature === before.features[0].subfeatures[0].id);
+    Object.assign(email, {title: 'Validasi', description: 'Periksa email.', status: 2});
+    Object.assign(phone, {title: 'Validasi', description: 'Periksa telepon.', status: 0});
+    if (flip) before.tasks.reverse();
+    const after = copy(before);
+    after.tasks = after.tasks.filter(task => task.id !== email.id);
+    for (const task of after.tasks) {
+      task.status = 0;
+      delete task.after;
+    }
+    after.tasks.find(task => task.id === phone.id).id = email.id;
+    const carried = Model.carryProgress(before, after);
+    const twins = () => carried.tasks.filter(task => task.title === 'Validasi').map(task => [task.description, task.status]);
+    assert.deepEqual(twins(), [['Periksa telepon.', 0], ['Periksa email.', 2]]);
+    assert.deepEqual(Model.comparePlans(before, carried).progress.lost, [], 'tidak ada peringatan keliru');
+    Model.carryProgress(before, carried);
+    assert.deepEqual(twins(), [['Periksa telepon.', 0], ['Periksa email.', 2]]);
+  }
+});
+
+test('tinjauan revisi membedakan pendahulu yang judulnya sama', () => {
+  const before = school();
+  const [first, second] = before.features;
+  const pick = feature => before.tasks.find(task => task.feature === feature.id);
+  const [a, b] = [pick(first), pick(second)];
+  a.title = b.title = 'Siapkan tabel';
+  const target = before.tasks.at(-1);
+  target.after = [a.id];
+  const after = copy(before);
+  after.tasks.at(-1).after = [b.id];
+  const {changed} = Model.comparePlans(before, after).tasks;
+  assert.equal(changed.length, 1);
+  assert.match(changed[0].notes[0], new RegExp('^Dikerjakan setelah: Siapkan tabel \\(' + first.name + ', subfitur .+\\) → Siapkan tabel \\(' + second.name + ', subfitur .+\\)$'));
 });

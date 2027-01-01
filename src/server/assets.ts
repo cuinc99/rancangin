@@ -4,7 +4,7 @@ import {isLocal} from './hosts.ts';
 
 const pages = new Map([['/', '/index.html'], ['/index.html', '/index.html'], ['/beranda.html', '/index.html'],
   ['/ruang-kerja.html', '/ruang-kerja.html']]);
-const files = new Set(['/favicon.svg']);
+const files = new Set(['/favicon.svg', '/tema.js']);
 // Nama hasil build memuat hash isi, jadi boleh disimpan browser selamanya.
 const hashed = /^\/assets\/[\w.-]+$/;
 

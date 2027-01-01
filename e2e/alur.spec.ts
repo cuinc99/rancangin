@@ -18,8 +18,33 @@ const aiPlan = {
   title: 'Portal Sekolah', summary: 'Kelola kelas.', source: 'ai', version: 1, prdSchema: 2, pages: ['Kelas', 'Jadwal'],
   prd: ['Ringkas', 'Kriteria', 'Fitur', 'Pilih kelas', 'Web', 'Kelas', 'Web'],
   features: [{id: 'f0', name: 'Absensi', description: 'Catat kehadiran'}],
-  tasks: [{id: 't0', title: 'Bangun absensi dari AI', feature: 'f0', phase: 2, status: 0}]
+  roadmap: [
+    {name: 'Fondasi kelas', goal: 'Data kelas siap dipakai.', exit: ['Guru bisa membuka daftar kelas.']},
+    {name: 'Absensi harian', goal: 'Guru mencatat kehadiran.', exit: ['Absensi tersimpan per tanggal.']}
+  ],
+  tasks: [
+    {id: 't0', title: 'Siapkan tabel kelas', feature: 'f0', phase: 0, status: 0, layer: 0, size: 0, description: 'Buat tabel kelas.', acceptance: ['Kelas tersimpan.']},
+    {id: 't1', title: 'Bangun absensi dari AI', feature: 'f0', phase: 1, status: 0, layer: 1, size: 1, after: ['t0'],
+      description: 'Buat formulir absensi per kelas.', acceptance: ['Guru memilih hadir, izin, atau alpa.', 'Tanggal yang sama tidak tercatat dua kali.']}
+  ]
 };
+
+const theme = (page: Page) => page.evaluate(() => document.documentElement.dataset.tema);
+/** Warna hasil hitung sebagai kecerahan 0 (hitam) sampai 255 (putih). */
+const lightness = (page: Page, selector: string, property: 'backgroundColor' | 'color') =>
+  page.locator(selector).first().evaluate((node, name) => {
+    let current: Element | null = node;
+    const canvas = document.createElement('canvas').getContext('2d', {willReadFrequently: true})!;
+    while (current) {
+      canvas.clearRect(0, 0, 1, 1);
+      canvas.fillStyle = getComputedStyle(current)[name];
+      canvas.fillRect(0, 0, 1, 1);
+      const [red = 0, green = 0, blue = 0, alpha = 0] = canvas.getImageData(0, 0, 1, 1).data;
+      if (alpha > 200) return (red + green + blue) / 3;
+      current = current.parentElement;
+    }
+    return 255;
+  }, property);
 
 async function sendMessages(page: Page, ...messages: string[]) {
   for (const message of messages) {
@@ -40,10 +65,11 @@ test('beranda membawa ide ke ruang kerja', async ({page}) => {
 test('contoh plan tampil di semua tab', async ({page}) => {
   await page.goto('/ruang-kerja.html#contoh');
   await expect(page.locator('#current')).toContainText('Dashboard Toko opencode');
-  for (const index of [1, 2, 3, 4, 0]) {
+  for (const index of [1, 2, 3, 0]) {
     await page.locator('#tab-' + index).click();
     await expect(page.locator('#view')).not.toBeEmpty();
   }
+  await expect(page.getByRole('tab')).toHaveText(['Ringkasan', 'PRD', 'Roadmap', 'Task']);
 });
 
 test('plan offline dibuat, diganti namanya lewat komponen Svelte, dan bertahan setelah dimuat ulang', async ({page}) => {
@@ -83,7 +109,101 @@ test('plan dari Cloudflare AI ditampilkan', async ({page}) => {
   await page.locator('#generator').selectOption('ai');
   await sendMessages(page, 'pakai asumsi', '');
   await page.locator('#tab-3').click();
-  await expect(page.locator('#view')).toContainText('Bangun absensi dari AI');
+  const card = page.locator('.task', {hasText: 'Bangun absensi dari AI'});
+  await expect(card).toContainText('Fase 2');
+  await card.locator('button.link').click();
+  const dialog = page.locator('#dialog');
+  await expect(dialog).toContainText('Absensi harian');
+  await expect(dialog).toContainText('Buat formulir absensi per kelas.');
+  await expect(dialog).toContainText('Tanggal yang sama tidak tercatat dua kali.');
+  await expect(dialog.locator('#task-before')).toContainText('Siapkan tabel kelas');
+  await dialog.getByRole('button', {name: 'Tutup'}).first().click();
+  await page.locator('#tab-2').click();
+  await expect(page.locator('#phase-0')).toContainText('Fondasi kelas');
+  await expect(page.locator('#phase-1')).toContainText('Absensi tersimpan per tanggal.');
+});
+
+test('mode terang dan gelap berlaku di kedua halaman dan di semua tab', async ({page}) => {
+  await page.emulateMedia({colorScheme: 'dark', reducedMotion: 'reduce'});
+  await page.goto('/');
+  expect(await theme(page)).toBe('gelap');
+  expect(await lightness(page, 'body', 'backgroundColor')).toBeLessThan(60);
+  await page.locator('[data-ganti-tema]').click();
+  expect(await theme(page)).toBe('terang');
+  expect(await lightness(page, 'body', 'backgroundColor')).toBeGreaterThan(220);
+
+  // Pilihan ikut terbawa ke ruang kerja, tanpa sisa permukaan dari mode sebelumnya.
+  await page.goto('/ruang-kerja.html#contoh');
+  for (const mode of ['terang', 'gelap']) {
+    expect(await theme(page)).toBe(mode);
+    for (const index of [0, 1, 2, 3]) {
+      await page.locator('#tab-' + index).click();
+      for (const selector of ['#conversation', '#view', '#view h2']) {
+        const surface = await lightness(page, selector, 'backgroundColor');
+        const text = await lightness(page, selector, 'color');
+        if (mode === 'terang') expect(surface - text, `${selector} tab ${index} terang`).toBeGreaterThan(120);
+        else expect(text - surface, `${selector} tab ${index} gelap`).toBeGreaterThan(120);
+      }
+    }
+    await page.locator('[data-ganti-tema]').click();
+  }
+  await page.reload();
+  expect(await theme(page)).toBe('terang');
+});
+
+test('mode mengikuti perangkat selama belum dipilih', async ({page}) => {
+  await page.emulateMedia({colorScheme: 'light'});
+  await page.goto('/ruang-kerja.html');
+  expect(await theme(page)).toBe('terang');
+  await page.emulateMedia({colorScheme: 'dark'});
+  await expect.poll(() => theme(page)).toBe('gelap');
+});
+
+test('dialog impor di beranda setinggi isinya dan pemilih berkasnya berbahasa Indonesia', async ({page}) => {
+  await page.goto('/');
+  await page.locator('[data-context]').last().click();
+  const dialog = page.locator('dialog[open]');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText(/pilih berkas/i);
+  await expect.poll(async () => dialog.evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+  expect((await dialog.boundingBox())!.height).toBeLessThan(page.viewportSize()!.height * .8);
+});
+
+test('perpindahan halaman selalu beranimasi, kecuali bila perangkat meminta gerak dikurangi', async ({page}) => {
+  await page.addInitScript(() => addEventListener('pagereveal', event => {
+    const {viewTransition} = event as Event & {viewTransition?: {ready: Promise<void>}};
+    viewTransition?.ready.then(() => document.documentElement.setAttribute('data-beranimasi', ''), () => {});
+  }));
+  for (let round = 0; round < 6; round++) {
+    await page.goto('/');
+    await page.getByRole('link', {name: 'Buka ruang kerja'}).click();
+    await expect(page).toHaveURL(/ruang-kerja/);
+    await expect(page.locator('html')).toHaveAttribute('data-beranimasi', '');
+    await page.getByRole('link', {name: 'Rancangin, buka beranda'}).click();
+    await expect(page.locator('#idea')).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-beranimasi', '');
+  }
+  await page.emulateMedia({reducedMotion: 'reduce'});
+  await page.getByRole('link', {name: 'Buka ruang kerja'}).click();
+  await expect(page.locator('#tab-0')).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-beranimasi', '');
+});
+
+test('klik tepat setelah dialog ditutup sampai ke tombol di belakangnya', async ({page}) => {
+  await page.goto('/ruang-kerja.html#contoh');
+  const box = (await page.locator('#library').boundingBox())!;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.locator('#library').click();
+  await page.keyboard.press('Escape');
+  const hit = await page.evaluate(([left, top]) => Boolean(document.elementFromPoint(left!, top!)?.closest('#library')), [x, y]);
+  expect(hit).toBe(true);
+});
+
+test('tautan lama ke fitur desain tetap membuka plan', async ({page}) => {
+  await page.goto('/ruang-kerja.html#template=kopi&mode=design');
+  await expect(page.locator('#tab-0')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#view')).not.toBeEmpty();
+  await expect(page.getByRole('tab')).toHaveCount(4);
 });
 
 test('unduhan ZIP berfungsi', async ({page}) => {
@@ -179,6 +299,25 @@ test('status diganti cepat berturut-turut dan satu kolom dipilih sekaligus', asy
   await expect(page.locator('.column[data-status="2"] .task')).toHaveCount(3);
 });
 
+test('memindahkan fase task ikut menggeser task yang menunggunya', async ({page}) => {
+  await page.goto('/ruang-kerja.html#template=sekolah');
+  await page.getByRole('button', {name: 'Duplikasi plan'}).first().click();
+  await page.locator('#tab-3').click();
+  const dialog = page.locator('#dialog');
+  await page.locator('#open-t0-0').click();
+  await dialog.getByRole('button', {name: 'Ubah task'}).click();
+  await dialog.locator('#task-phase').selectOption('1');
+  await dialog.locator('#task-save').click();
+  await expect(page.locator('#notice')).toContainText(/Task diperbarui\. \d+ task yang menunggunya ikut pindah ke Fase 2: /);
+
+  await page.locator('#open-t0-1').click();
+  await dialog.getByRole('button', {name: 'Ubah task'}).click();
+  await expect(dialog.locator('#task-phase')).toHaveValue('1');
+  await dialog.locator('#task-phase').selectOption('0');
+  await dialog.locator('#task-save').click();
+  await expect(dialog.locator('#task-error')).toContainText(/Task ini menunggu “.+” di Fase 2/);
+});
+
 test('bagian PRD diubah dan bertahan setelah dimuat ulang', async ({page}) => {
   await openCopy(page);
   await page.locator('#tab-1').click();
@@ -218,11 +357,12 @@ test('fokus kembali ke nama plan setelah diganti, juga saat ada kolom pencarian'
   const dialog = page.getByRole('dialog', {name: 'Plan saya'});
   await page.locator('#library').click();
   for (let count = 1; count < 6; count++) {
-    if (!await dialog.isVisible()) await page.locator('#library').click();
+    // Atribut open, bukan isVisible: dialog yang sedang beranimasi menutup masih terlihat sesaat.
+    if (!await page.locator('#dialog[open]').count()) await page.locator('#library').click();
     await expect(dialog.locator('.library-list > li')).toHaveCount(count);
     await dialog.getByRole('button', {name: /^Duplikat /}).first().click();
   }
-  if (!await dialog.isVisible()) await page.locator('#library').click();
+  if (!await page.locator('#dialog[open]').count()) await page.locator('#library').click();
   await expect(dialog.getByLabel('Cari plan')).toBeVisible();
   await dialog.getByLabel('Nama plan', {exact: true}).fill('Kopi pagi');
   await dialog.getByRole('button', {name: 'Ganti nama'}).click();
@@ -329,7 +469,7 @@ test.describe('ponsel', () => {
     await expect(page.locator('#keep-bar')).toBeHidden();
     await expect(page.locator('#view')).toBeVisible();
     await expect(page.locator('#conversation')).toBeHidden();
-    for (const index of [1, 2, 3, 4, 0]) {
+    for (const index of [1, 2, 3, 0]) {
       await page.locator('#tab-' + index).click();
       expect(await fits(), 'tab ' + index).toBe(true);
     }
